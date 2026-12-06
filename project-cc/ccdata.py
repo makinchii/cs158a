@@ -22,6 +22,9 @@ FIELDS = {
 }
 CLOCK_STEP_S = 0.1     # a wall-clock jump larger than this is a clock step
 
+RTT_MIN = 0.0202       # s, measured with ping in Validation (--delay 10ms)
+STEADY_S = 5           # statistics skip the first 5 s (slow start)
+
 
 def read_ss(path):
     """Parse a sampler file into arrays keyed 't' (seconds since the first
@@ -67,7 +70,7 @@ def read_ss(path):
     return data
 
 
-def read_iperf(path, skip_s=5):
+def read_iperf(path, skip_s=STEADY_S):
     """Summarise an iperf3 JSON report.
 
     Returns the steady-state throughput in Mbps (mean of the per-interval
@@ -80,3 +83,8 @@ def read_iperf(path, skip_s=5):
              if i['sum']['start'] >= skip_s]
     return {'mbps': np.mean(rates) / 1e6,
             'retransmits': report['end']['sum_sent']['retransmits']}
+
+
+def pm(values, fmt='.1f'):
+    """Format mean ± sample standard deviation over the trials."""
+    return f'{np.mean(values):{fmt}} ± {np.std(values, ddof=1):{fmt}}'

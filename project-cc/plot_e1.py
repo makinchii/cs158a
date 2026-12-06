@@ -12,18 +12,16 @@ import os
 
 import numpy as np
 
-from ccdata import read_iperf, read_ss
+from ccdata import RTT_MIN, STEADY_S, pm, read_iperf, read_ss
 from plotstyle import ALGO_COLOR, ALGO_NAME, ALGOS, INK, INK_2, plt
 
 # The E1 network: --bw 50 --delay 10ms --buf 1
-RTT_MIN = 0.0202                 # s, measured with ping in Validation
 # HTB counts the 14-byte Ethernet header, so a 1500 B packet costs 1514 B.
 C_PPS = 50e6 / (8 * 1514)        # bottleneck capacity in packets/s
 BDP = C_PPS * RTT_MIN            # packets
 BUF = 83                         # packets, printed by dumbbell.py
 
 CUBIC_C, CUBIC_BETA = 0.4, 0.7   # Linux CUBIC constants
-STEADY_S = 5                     # skip slow start in the statistics
 ZOOM = (20, 30)                  # s, window of the model-overlay panels
 XLABEL = 'time since first sample (s)'
 
@@ -177,11 +175,6 @@ def trial_stats(algo, ss_path):
         stats['beta'] = np.mean(ws / wp)
         stats['period'] = np.mean(np.diff(tp))
     return stats
-
-
-def pm(values, fmt='.1f'):
-    """mean +- sample standard deviation over the trials."""
-    return f'{np.mean(values):{fmt}} ± {np.std(values, ddof=1):{fmt}}'
 
 
 def print_summary():

@@ -30,6 +30,8 @@ sudo modprobe tcp_bbr      # again after every VM restart
 | Open the network by hand | `sudo python3 dumbbell.py --bw 50 --delay 10ms --buf 1` | `mininet>` prompt |
 | E1 trials (15 flows, 17 min) | `sudo python3 run_single.py --exp e1 --buf 1` | `data/e1/` |
 | E1 plot and table | `python3 plot_e1.py` | `plots/e1_cwnd.png`, table on stdout |
+| E2 trials (45 flows, 51 min) | `for buf in 0.1 1 4; do sudo python3 run_single.py --exp e2 --buf $buf; done` | `data/e2/` |
+| E2 plot and table | `python3 plot_e2.py` | `plots/e2_buffer.png`, table on stdout |
 
 `run_single.py` builds the same network as `dumbbell.py` and runs the
 handout's two commands for each trial (the `ss` sampler in the background,
@@ -42,6 +44,7 @@ then a 60 s `iperf3` flow), for 5 trials of each algorithm.
 | `ccdata.py` | Parsers for the sampler files and the iperf3 JSON reports |
 | `plotstyle.py` | Colours and axis styling shared by the plot scripts |
 | `plot_e1.py` | E1 figure and summary table |
+| `plot_e2.py` | E2 figure and summary table |
 | `data/<experiment>/` | Raw output, two files per trial: `<name>_ss.txt.gz` (sampler, gzipped) and `<name>.json` (iperf3) |
 
 ## Validation
@@ -196,3 +199,136 @@ because Linux CUBIC leaves slow start early when it sees RTT rising (HyStart).
   stall: across each gap the socket's `busy` counter (kernel clock) advanced
   12-16 ms and about 13 ms worth of data was acknowledged. `ccdata.read_ss`
   detects these steps with the `busy` counter and removes them.
+
+## E2. Buffer size, queueing delay and utilization
+
+Network: `--bw 50 --delay 10ms` with `--buf 0.1`, `1` and `4`, so the
+bottleneck queue holds B = 8, 83 and 333 packets. One 60 s flow per trial, 5
+trials per algorithm and buffer size.
+
+- **Queueing delay** is the socket's smoothed RTT minus RTT_min (20.2 ms, from
+  the Validation ping), over the samples after 5 s.
+- **Peak** is the 99th percentile of those samples, so one odd sample does not
+  set it. The prediction is a full buffer draining at the link rate:
+  B / C = `--buf` × RTT_min.
+- **Utilization** is U = x / C, with x the iperf3 throughput after 5 s and
+  C = 50 Mbps. iperf3 counts payload only, so U cannot pass 1448 / 1514 = 0.956
+  (see [Validation](#validation)).
+
+![Queueing delay and utilization against buffer size](plots/e2_buffer.png)
+
+Every number is the mean ± standard deviation over the 5 trials.
+
+| B / BDP | Algorithm | Utilization U | Mean queueing delay (ms) | Peak queueing delay (ms) | Predicted peak B / C (ms) | Retransmits, whole flow |
+|---|---|---|---|---|---|---|
+| 0.1 | Reno | 0.748 ± 0.009 | 0.3 ± 0.0 | 1.9 ± 0.0 | 2.0 | 142 ± 37 |
+| 0.1 | CUBIC | 0.835 ± 0.015 | 0.3 ± 0.0 | 1.9 ± 0.1 | 2.0 | 123 ± 40 |
+| 0.1 | BBR | 0.925 ± 0.001 | 0.5 ± 0.0 | 2.0 ± 0.0 | 2.0 | 9020 ± 72 |
+| 1 | Reno | 0.957 ± 0.001 | 10.8 ± 0.0 | 20.3 ± 0.0 | 20.2 | 214 ± 5 |
+| 1 | CUBIC | 0.956 ± 0.000 | 15.0 ± 0.3 | 20.0 ± 0.0 | 20.2 | 39 ± 18 |
+| 1 | BBR | 0.936 ± 0.000 | 3.4 ± 0.1 | 7.8 ± 0.0 | 20.2 | 219 ± 1 |
+| 4 | Reno | 0.956 ± 0.003 | 57.6 ± 0.8 | 80.0 ± 0.0 | 80.8 | 429 ± 6 |
+| 4 | CUBIC | 0.956 ± 0.002 | 66.0 ± 0.0 | 80.8 ± 0.0 | 80.8 | 39 ± 1 |
+| 4 | BBR | 0.936 ± 0.000 | 3.3 ± 0.0 | 7.8 ± 0.0 | 80.8 | 0 ± 0 |
+
+### Reno and CUBIC: the buffer sets the delay
+
+Both treat loss as the only sign of congestion, so both keep growing cwnd
+until the buffer overflows. Their peak queueing delay is the full buffer,
+B / C, within 1 ms at every size. Making the buffer 4 times deeper makes the
+delay 4 times longer and buys nothing: utilization is already at the 0.956
+ceiling with `--buf 1`. With `--buf 4` CUBIC holds 66 ms of queue on average
+on a path whose RTT is 20 ms. That is bufferbloat.
+
+The mean sits below the peak because of the sawtooth. With `--buf 4` Reno's
+queue swings between 30 and 80 ms as cwnd goes from half of BDP + B back up to
+it. The queue-aware model from E1, W(t) = sqrt(W0² + 2Ct), gives a mean of
+58.3 ms there and 11.1 ms with `--buf 1`; the measurements are 57.6 and 10.8.
+CUBIC's mean is higher (66.0 and 15.0 ms) because it only cuts to 0.7 and
+climbs back fast, so it spends more of each cycle near the top.
+
+### A shallow buffer leaves the link idle
+
+After a loss Reno's cwnd is (BDP + B) / 2. That is at least BDP, enough to
+keep the link busy, only when B ≥ BDP, which is the lecture's buffer-sizing
+rule. `--buf 1` and `--buf 4` meet it and reach the ceiling. `--buf 0.1` does
+not: cwnd peaks at 91 packets and halves to 46, which is 55% of BDP, and the
+link runs below capacity until cwnd climbs back to 83. cwnd is below BDP in
+84% of the samples of trial 1.
+
+- **Reno, U = 0.748.** An ideal sawtooth between 46 and 91 packets gives 0.78.
+  The measured cwnd trace gives 0.762: 12 of the 270 losses cut the window
+  more than once, and 18 came before cwnd reached 88. The last 0.014 I did not
+  track down.
+- **CUBIC, U = 0.835.** It cuts to 0.68 of the peak in place of 0.5, and the
+  concave climb gets it back near the peak quickly, so it spends less time
+  below BDP.
+- **BBR, U = 0.925.** It does not back off when packets are lost, so the
+  buffer size barely changes its rate (0.936 with the deeper buffers).
+
+Mean queueing delay is 0.3 ms for Reno and CUBIC with `--buf 0.1`: the queue
+is empty most of the time, which is the other side of the idle link.
+
+### BBR: delay does not depend on the buffer
+
+The B / C prediction assumes the sender fills the buffer. BBR does not. It
+paces at its estimate of the bottleneck rate, and the queue it builds comes
+from its own probing: one phase at 1.25 times the rate for about one RTT_min
+adds 0.25 × BDP = 21 packets, or 5 ms, and the 0.75 phase drains it. So the
+mean is 3.4 ms with `--buf 1` and 3.3 ms with `--buf 4`, and the peak is
+7.8 ms in both, against 20 and 80 ms for Reno and CUBIC. After start-up it
+loses nothing. With `--buf 4` it loses nothing at all, because the start-up
+overshoot fits in the buffer. The price is the 2% of throughput that ProbeRTT
+costs (E1).
+
+With `--buf 0.1` the same probing becomes a problem. BBR retransmits 8035 ± 71
+packets after the first 5 s: 146 per second, 3.5% of what it sends, where Reno
+and CUBIC lose about 2 per second. That is 24 packets per 164 ms gain cycle.
+The probe phase lasted 28 ms on average here (17% of the samples have gain
+1.25), which is 29 packets more than the link carries. The buffer holds 8, so
+about 21 must be dropped; 24 were. BBRv1 does not treat those losses as a
+signal, so it repeats this every cycle. It keeps the link at 0.925 by paying
+for it in retransmissions, while a loss-based flow in the same buffer backs
+off to 0.75. E4 tests what that does when the two share a link.
+
+### CUBIC's whole curve shows up with the deep buffer
+
+In E1 the flow never reached the plateau or the convex half of the cubic.
+With `--buf 4` it does (top right panel). The cycles alternate, 4.6 s then
+11.2 s in trial 1:
+
+- **Short cycle.** W_max is 420, the previous peak. cwnd climbs the concave
+  half and the buffer overflows at 416 = BDP + B, before the curve flattens.
+  The cubic predicts 4.65 s for that climb.
+- **Long cycle.** That loss came at 416, below the W_max of 420. Linux CUBIC
+  reads that as a new flow taking capacity (fast convergence) and sets W_max
+  to 0.85 × 416 = 354. cwnd flattens there: 354 − 83 = 271 packets of queue,
+  65.5 ms, the plateau in the plot. Then the convex half probes upward until
+  the buffer overflows again, this time overshooting to 420. The cubic
+  predicts 10.9 s.
+
+This is the fast-convergence mechanism that E1 inferred from its straight
+cycles. There the Reno-style line was faster than a cubic aimed at the lowered
+W_max. Here the window is 2.5 times larger, the Reno-style line would need
+about 20 s for the same climb, and the cubic wins.
+
+### Emulation artifact: host load inflates BBR's delay
+
+An earlier run of these trials had a training job on the Windows host at about
+55-60% CPU. BBR's mean queueing delay was 6.6 ± 1.8 ms with `--buf 1` (9
+trials) and 7.4 ± 2.6 ms with `--buf 4` (7 trials), about twice the 3.4 ± 0.1
+and 3.3 ± 0.0 ms above. Reno's and CUBIC's peak delay and utilization at those
+buffer sizes did not change. A full buffer is a full buffer however late the
+timers fire, but BBR's small queue depends on packets leaving on time, and the
+VM cannot see that its CPUs were taken away (see [Validation](#validation)).
+That last step is my reading; I measured the effect, not the mechanism.
+
+The trials reported here ran with the host CPU logged every 5 s: 6-13% during
+the `--buf 0.1` trials and 10% on average (short peaks to 37%) during the
+`--buf 1` and `--buf 4` trials, which were rerun as whole sets. The loaded
+trials are not in the repository.
+
+E1's BBR flows probably carry some of the same inflation: their mean RTT of
+24.1 ± 0.6 ms is 3.9 ms of queueing on the same network, with trials between
+3.2 and 4.7 ms. The host CPU was not logged during E1. E1's Reno and CUBIC
+trials agree with E2's to 0.1 ms.

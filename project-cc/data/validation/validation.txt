@@ -1,0 +1,84 @@
+*** Creating network
+*** Adding hosts:
+rcv0 rcv1 snd0 snd1 
+*** Adding switches:
+s1 s2 
+*** Adding links:
+(rcv0, s2) (rcv1, s2) (50.00Mbit 0.00000% loss) *** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+(50.00Mbit) *** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+(s1, s2) (10ms delay) (10ms delay) (snd0, s1) (10ms delay) (10ms delay) (snd1, s1) 
+*** Configuring hosts
+rcv0 rcv1 snd0 snd1 
+*** Starting controller
+
+*** Starting 2 switches
+s1 s2 ...(50.00Mbit 0.00000% loss) *** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+(10ms delay) (10ms delay) (50.00Mbit) *** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+
+*** Starting CLI:
+*** RTT_min = 20 ms, BDP = 83 pkts, B = 1.0 x BDP = 83 pkts
+mininet> qdisc htb 5: root refcnt 33 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+qdisc netem 10: parent 5:1 limit 83
+mininet> PING 10.0.0.101 (10.0.0.101) 56(84) bytes of data.
+64 bytes from 10.0.0.101: icmp_seq=1 ttl=64 time=41.1 ms
+64 bytes from 10.0.0.101: icmp_seq=2 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=3 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=4 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=5 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=6 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=7 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=8 ttl=64 time=20.1 ms
+64 bytes from 10.0.0.101: icmp_seq=9 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=10 ttl=64 time=20.2 ms
+
+--- 10.0.0.101 ping statistics ---
+10 packets transmitted, 10 received, 0% packet loss, time 9228ms
+rtt min/avg/max/mdev = 20.144/22.264/41.091/6.275 ms
+mininet> Connecting to host 10.0.0.101, port 5201
+[  5] local 10.0.0.1 port 43956 connected to 10.0.0.101 port 5201
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-1.00   sec  6.62 MBytes  55.5 Mbits/sec   10    198 KBytes       
+[  5]   1.00-2.00   sec  5.50 MBytes  46.1 Mbits/sec    0    225 KBytes       
+[  5]   2.00-3.00   sec  5.50 MBytes  46.1 Mbits/sec    1    175 KBytes       
+[  5]   3.00-4.00   sec  6.00 MBytes  50.3 Mbits/sec    0    197 KBytes       
+[  5]   4.00-5.00   sec  5.50 MBytes  46.1 Mbits/sec    0    219 KBytes       
+[  5]   5.00-6.00   sec  6.00 MBytes  50.3 Mbits/sec    1    168 KBytes       
+[  5]   6.00-7.00   sec  5.38 MBytes  45.1 Mbits/sec    0    202 KBytes       
+[  5]   7.00-8.00   sec  6.00 MBytes  50.3 Mbits/sec    0    222 KBytes       
+[  5]   8.00-9.00   sec  5.50 MBytes  46.1 Mbits/sec    0    232 KBytes       
+[  5]   9.00-10.00  sec  5.50 MBytes  46.1 Mbits/sec    1    188 KBytes       
+[  5]  10.00-11.00  sec  5.88 MBytes  49.3 Mbits/sec    0    215 KBytes       
+[  5]  11.00-12.00  sec  5.50 MBytes  46.1 Mbits/sec    0    229 KBytes       
+[  5]  12.00-13.00  sec  6.00 MBytes  50.3 Mbits/sec   16    182 KBytes       
+[  5]  13.00-14.00  sec  5.50 MBytes  46.1 Mbits/sec    0    205 KBytes       
+[  5]  14.00-15.00  sec  5.88 MBytes  49.3 Mbits/sec    0    225 KBytes       
+[  5]  15.00-16.00  sec  5.75 MBytes  48.2 Mbits/sec    1    184 KBytes       
+[  5]  16.00-17.00  sec  5.38 MBytes  45.1 Mbits/sec    0    211 KBytes       
+[  5]  17.00-18.00  sec  6.00 MBytes  50.3 Mbits/sec    0    226 KBytes       
+[  5]  18.00-19.00  sec  5.50 MBytes  46.1 Mbits/sec    1    164 KBytes       
+[  5]  19.00-20.00  sec  5.88 MBytes  49.3 Mbits/sec    0    199 KBytes       
+[  5]  20.00-21.00  sec  5.50 MBytes  46.2 Mbits/sec    0    221 KBytes       
+[  5]  21.00-22.00  sec  6.00 MBytes  50.3 Mbits/sec    0    230 KBytes       
+[  5]  22.00-23.00  sec  5.50 MBytes  46.1 Mbits/sec    1    187 KBytes       
+[  5]  23.00-24.00  sec  5.88 MBytes  49.3 Mbits/sec    0    214 KBytes       
+[  5]  24.00-25.00  sec  5.50 MBytes  46.1 Mbits/sec    0    228 KBytes       
+[  5]  25.00-26.00  sec  5.50 MBytes  46.1 Mbits/sec    2    171 KBytes       
+[  5]  26.00-27.00  sec  6.00 MBytes  50.3 Mbits/sec    0    194 KBytes       
+[  5]  27.00-28.00  sec  5.50 MBytes  46.1 Mbits/sec    0    215 KBytes       
+[  5]  28.00-29.00  sec  6.00 MBytes  50.3 Mbits/sec    1    233 KBytes       
+[  5]  29.00-30.00  sec  5.38 MBytes  45.1 Mbits/sec    0    199 KBytes       
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-30.00  sec   172 MBytes  48.0 Mbits/sec   35             sender
+[  5]   0.00-30.04  sec   171 MBytes  47.7 Mbits/sec                  receiver
+
+iperf Done.
+mininet> *** Stopping 0 controllers
+
+*** Stopping 5 links
+.....
+*** Stopping 2 switches
+s1 s2 
+*** Stopping 4 hosts
+rcv0 rcv1 snd0 snd1 
+*** Done

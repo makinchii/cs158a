@@ -68,7 +68,8 @@ def delay_seconds(delay):
     raise ValueError(f'delay needs a unit (us, ms or s): {delay!r}')
 
 
-def main():
+def make_parser():
+    """The network options. Trial runners add their own options to this."""
     p = argparse.ArgumentParser()
     p.add_argument('--bw', type=float, default=50,
                    help='bottleneck capacity C in Mbps (default 50)')
@@ -80,8 +81,12 @@ def main():
                    help='bottleneck buffer B in units of BDP (default 1)')
     p.add_argument('--loss', type=float, default=0,
                    help='random loss on the bottleneck in percent, for E5 (default 0)')
-    a = p.parse_args()
+    return p
 
+
+def start_network(a):
+    """Build and start the dumbbell for the parsed options a, with offload
+    off and an iperf3 server on each receiver. Returns the Mininet object."""
     # BDP = C x RTT_min is in bits; max_queue_size is in packets, so divide
     # by the bits in one MTU-sized packet. Uses snd0's delay (--delay).
     rtt = 2 * delay_seconds(a.delay)
@@ -108,11 +113,18 @@ def main():
         h.cmd('sysctl -w net.ipv4.tcp_no_metrics_save=1')
         if h.name.startswith('rcv'):
             h.cmd('iperf3 -s -D')
+    return net
 
-    CLI(net)
 
+def stop_network(net):
     os.system('pkill -f "iperf3 -s"')
     net.stop()
+
+
+def main():
+    net = start_network(make_parser().parse_args())
+    CLI(net)
+    stop_network(net)
 
 
 if __name__ == '__main__':

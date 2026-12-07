@@ -3,26 +3,38 @@
 Measurements of three TCP congestion control algorithms on an emulated
 dumbbell network, compared with the models from lecture.
 
+| | Question | What we found |
+|---|---|---|
+| [Validation](#validation) | Does the emulated link behave? | Yes, on an idle host. On a busy host the 50 Mbps link carried 25.7 Mbps and nothing inside the VM showed why |
+| [E1](#e1-single-flow-cwndt) | What does cwnd(t) look like? | Reno and CUBIC peak at BDP + B = 166 packets and cut to 0.50 and 0.70 of the peak, as the models say. Reno's climb is curved because RTT grows with the queue. BBR holds cwnd flat near 2 × BDP |
+| [E2](#e2-buffer-size-queueing-delay-and-utilization) | What does buffer size cost? | Reno's and CUBIC's peak queueing delay is B / C within 1 ms at every size; BBR's stays under 8 ms. With B = 0.1 × BDP Reno uses 75% of the link |
+| [E3](#e3-two-flows-same-algorithm-different-rtts) | Is the short-RTT flow favored? | Yes. Reno's throughput ratio (2.6) follows the RTT ratio (2.9), far from its square (8.6). CUBIC is fairer (1.6) |
+| [E4](#e4-bbr-vs-cubic) | Who wins, BBR or CUBIC? | BBR takes 97% and 89% of the throughput with a 0.1 and 1 × BDP buffer. With 4 × BDP CUBIC takes 60% |
+| [E5](#e5-random-non-congestion-loss) | What does random loss do? | Reno follows the Mathis model within about 7% from p = 0.1% up. BBR stays at 46-47 Mbps up to 2% loss |
+| [E6](#e6-is-hystart-why-cubic-loses-so-few-packets-at-start-up) | Is HyStart why CUBIC starts cleanly? | Yes. With HyStart off, CUBIC's start-up retransmits go from 9 to 237 |
+
+[`explore.html`](explore.html) is an interactive version of the main results,
+built from the same raw data. Download it and open it in a browser; it needs
+no network.
+
 ## Environment
 
-| | |
-|---|---|
-| Host | Windows 11 Pro |
-| VM | WSL2, Ubuntu 24.04.4 LTS, 32 virtual CPUs, 30 GB RAM |
-| Kernel | 6.6.87.2-microsoft-standard-WSL2 (BBR is BBRv1) |
-| Tools | Mininet 2.3.0, Open vSwitch 3.3.9, iperf 3.16, Python 3.12, matplotlib 3.6.3 |
+Each of us ran our experiments on our own machine. All three are Ubuntu VMs
+on WSL2:
 
-WSL2 is used in place of the Multipass VM from the handout. Both are Linux
-VMs on Hyper-V. The host must be idle while trials run: see
-[Validation](#validation) for what happens when it is not.
+| Machine | Experiments | Kernel | Virtual CPUs |
+|---|---|---|---|
+| 1 | Validation, E1, E2 | 6.6.87.2-microsoft-standard-WSL2 | 32 |
+| 2 | E3, E4 | 6.18.58.1-microsoft-standard-WSL2 | 20 |
+| 3 | E5, E6 | 6.6.87.2-microsoft-standard-WSL2 | 8 |
 
-Three machines produced the data, all WSL2 with Ubuntu:
+Machine 1 ran Ubuntu 24.04 with Mininet 2.3.0, Open vSwitch 3.3.9, iperf 3.16,
+Python 3.12 and matplotlib 3.6.3. BBR is BBRv1 in these kernels. Hostnames in
+the raw data files are replaced by `machine-1`, `machine-2` and `machine-3`.
 
-| Experiments | Kernel | Virtual CPUs |
-|---|---|---|
-| Validation, E1, E2 (the machine above) | 6.6.87.2-microsoft-standard-WSL2 | 32 |
-| E3, E4 | 6.18.58.1-microsoft-standard-WSL2 | 20 |
-| E5, E6 | 6.6.87.2-microsoft-standard-WSL2 | 8 |
+We used WSL2 in place of the handout's Multipass VM; both are Linux VMs on
+Hyper-V. The Windows side has to be idle while trials run, and
+[Validation](#validation) shows what happens when it is not.
 
 ## How to run
 
@@ -48,6 +60,7 @@ sudo modprobe tcp_bbr      # again after every VM restart
 | E5 plot and table | `python3 plot_e5.py` | `plots/e5_loss.png`, table on stdout |
 | E6 trials (10 flows) | see [E6](#e6-is-hystart-why-cubic-loses-so-few-packets-at-start-up) | `data/e6/hystart_on/`, `data/e6/hystart_off/` |
 | E6 plot and table | `python3 plot_e6.py` | `plots/e6_hystart.png`, table on stdout |
+| Interactive page | `python3 build_explore.py` | `explore.html` |
 
 `run_single.py` builds the same network as `dumbbell.py` and runs the
 handout's two commands for each trial (the `ss` sampler in the background,
@@ -67,6 +80,7 @@ starts two flows together, one from each sender, each with its own sampler.
 | `pairdata.py` | Readers, checks and statistics for the two-flow experiments |
 | `plot_e3.py`, `plot_e4.py` | E3 and E4 figures |
 | `plot_e5.py`, `plot_e6.py` | E5 and E6 figures and summary tables |
+| `build_explore.py`, `explore_src.html` | Build `explore.html`, the interactive page, from the raw data |
 | `data/<experiment>/` | Raw output per flow: `<name>_ss.txt.gz` (sampler, gzipped) and `<name>.json` (iperf3). Two-flow trials add `_snd0` / `_snd1` and keep the runner's logs beside them |
 
 ## Validation
@@ -86,7 +100,7 @@ payload plus 12 bytes of TCP timestamps, 20 of TCP header, 20 of IP header and
 14 of Ethernet header. So the payload rate is 50 x 1448 / 1514 = 47.8 Mbps.
 The remaining 0.1 Mbps is slow start and the 35 retransmitted packets.
 
-**An emulation artifact worth knowing.** The first Validation run measured
+**An emulation artifact: a busy host.** The first Validation run measured
 25.7 Mbps with the same code
 ([`validation_host_cpu_100pct.txt`](data/validation/validation_host_cpu_100pct.txt)).
 A memory stress test was running on the Windows host at 100% CPU. Inside the
@@ -144,7 +158,7 @@ measured trace in all 103 cycles of the 5 trials. The
 textbook line (dotted) predicts a loss every 1.68 s; the queue-aware model
 predicts 2.51 s; the measurement is 2.60 s. The remaining 0.09 s is not in
 either model. Fast recovery, about one RTT in which cwnd is held at ssthresh,
-accounts for roughly half of it. I did not track down the rest.
+accounts for roughly half of it. We did not track down the rest.
 
 ### CUBIC
 
@@ -171,7 +185,7 @@ Two things differ from the model.
   is larger. In that cycle the trace follows the Reno-style line within 1
   packet all the way back to 167, and the cubic aimed at 136 not at all. So
   the straight cycles are CUBIC's TCP-friendly mode, which the lecture formula
-  leaves out. Why the loss at 29 s came 6 packets early I did not find.
+  leaves out. We did not find out why the loss at 29 s came 6 packets early.
 
 ### BBR
 
@@ -210,6 +224,8 @@ holds, before
 the first loss was detected: 173 retransmits. BBR's Startup also overshoots
 (218), and then loses nothing for the rest of the flow. CUBIC loses only 9,
 because Linux CUBIC leaves slow start early when it sees RTT rising (HyStart).
+[E6](#e6-is-hystart-why-cubic-loses-so-few-packets-at-start-up) tests that
+explanation.
 
 ### Measurement notes
 
@@ -260,7 +276,7 @@ until the buffer overflows. Their peak queueing delay is the full buffer,
 B / C, within 1 ms at every size. Making the buffer 4 times deeper makes the
 delay 4 times longer and buys nothing: utilization is already at the 0.956
 ceiling with `--buf 1`. With `--buf 4` CUBIC holds 66 ms of queue on average
-on a path whose RTT is 20 ms. That is bufferbloat.
+on a path whose RTT is 20 ms, which is bufferbloat.
 
 The mean sits below the peak because of the sawtooth. With `--buf 4` Reno's
 queue swings between 30 and 80 ms as cwnd goes from half of BDP + B back up to
@@ -280,8 +296,7 @@ link runs below capacity until cwnd climbs back to 83. cwnd is below BDP in
 
 - **Reno, U = 0.748.** An ideal sawtooth between 46 and 91 packets gives 0.78.
   The measured cwnd trace gives 0.762: 12 of the 270 losses cut the window
-  more than once, and 18 came before cwnd reached 88. The last 0.014 I did not
-  track down.
+  more than once, and 18 came before cwnd reached 88. We did not track down the last 0.014.
 - **CUBIC, U = 0.835.** It cuts to 0.68 of the peak in place of 0.5, and the
   concave climb gets it back near the peak quickly, so it spends less time
   below BDP.
@@ -340,10 +355,11 @@ An earlier run of these trials had a training job on the Windows host at about
 55-60% CPU. BBR's mean queueing delay was 6.6 ± 1.8 ms with `--buf 1` (9
 trials) and 7.4 ± 2.6 ms with `--buf 4` (7 trials), about twice the 3.4 ± 0.1
 and 3.3 ± 0.0 ms above. Reno's and CUBIC's peak delay and utilization at those
-buffer sizes did not change. A full buffer is a full buffer however late the
-timers fire, but BBR's small queue depends on packets leaving on time, and the
-VM cannot see that its CPUs were taken away (see [Validation](#validation)).
-That last step is my reading; I measured the effect, not the mechanism.
+buffer sizes did not change. Reno and CUBIC keep the
+buffer full whether or not timers fire late. BBR's small queue depends on
+packets leaving on time, and the VM cannot see that its CPUs were taken away
+(see [Validation](#validation)). That explanation is our reading: we measured
+the effect and did not test the mechanism.
 
 The trials reported here ran with the host CPU logged every 5 s: 6-13% during
 the `--buf 0.1` trials and 10% on average (short peaks to 37%) during the
@@ -357,9 +373,10 @@ trials agree with E2's to 0.1 ms.
 
 ## E3. Two flows, same algorithm, different RTTs
 
-Each pair runs for 60 s with five trials per algorithm. snd0 sends to 10.0.0.101 and snd1 to 10.0.0.102. The setup is C=50 Mbps, --delay 10ms, --delay1 40ms, and --buf 1 (83 packets). Both senders start sampling before the two iperf3 clients launch together. Each sender writes its own JSON and compressed `ss` trace in `data/e3/`.
-
-To reproduce the experiment:
+Network: `--bw 50 --delay 10ms --delay1 40ms --buf 1`. snd0 sends to rcv0 over
+the short path and snd1 to rcv1 over the long one, both with the same
+algorithm, for 60 s. Each sender has its own sampler, started before the two
+iperf3 clients, which are launched together. Reno and CUBIC, 5 trials each.
 
 ```sh
 sudo python3 run_pair.py --exp e3 --delay1 40ms --algos reno cubic --vm "YOUR VM description"
@@ -368,40 +385,67 @@ python3 plot_e3.py --delay1-ms 40 --algos reno cubic
 
 ![E3 throughput, measured RTT ratios, and sliding fairness](plots/e3_fairness.png)
 
-All table entries are mean ± sample SD across five trials. Each flow's steady throughput is the mean of its 0.5s iperf3 intervals whose recorded start is at or after 5s. Each RTT is the mean smoothed RTT from the sender's `ss -tin` samples over the steady portion of the run. The data socket is selected by its largest lifetime `bytes_acked`, and the sampler uses recorded monotonic timestamps.
+Every entry is the mean ± standard deviation over the 5 trials. Throughput is
+the mean of the 0.5 s iperf3 intervals that start at or after 5 s. RTT is the
+mean smoothed RTT in that sender's `ss` samples over the same period. The
+ratios and Jain's index are computed for each trial and then averaged. The
+two-flow sampler stamps its samples with the monotonic clock.
 
 | Algorithm | x0 (Mbps) | x1 (Mbps) | RTT0 (ms) | RTT1 (ms) | x0/x1 | RTT1/RTT0 | (RTT1/RTT0)^2 | Jain |
 |---|---|---|---|---|---|---|---|---|
 | Reno | 34.351 ± 1.590 | 13.539 ± 1.712 | 30.973 ± 0.195 | 91.063 ± 0.163 | 2.587 ± 0.490 | 2.940 ± 0.013 | 8.645 ± 0.079 | 0.840 ± 0.044 |
 | CUBIC | 29.162 ± 2.644 | 18.835 ± 2.442 | 34.393 ± 0.087 | 94.448 ± 0.065 | 1.586 ± 0.360 | 2.746 ± 0.006 | 7.541 ± 0.032 | 0.949 ± 0.043 |
 
-Ratios and Jain are computed separately for each paired trial and then summarized; the table does not divide pooled means or apply Jain to pooled throughputs.
+### What we see
 
-Observed comparisons:
+- **Reno favors the short path by about the RTT ratio.** The short-RTT flow
+  gets 2.59 times the throughput of the long one. The measured RTT ratio is
+  2.94 and its square is 8.65. Per trial, the ratio misses the linear model by
+  0.516 ± 0.227 and the squared model by 6.058 ± 0.416.
+- **CUBIC shares more evenly.** Its throughput ratio is 1.59 and its Jain index
+  0.949, against 2.59 and 0.840 for Reno.
+- **Both get fairer during the flow.** Jain's index over a sliding 5 s window
+  is 0.720 ± 0.071 in the first 5 s and 0.852 ± 0.121 in the last 5 s for Reno,
+  and 0.851 ± 0.189 and 0.985 ± 0.017 for CUBIC.
 
-- Reno: first 5s Jain 0.720 ± 0.071; final 5s Jain 0.852 ± 0.121.
-- CUBIC: first 5s Jain 0.851 ± 0.189; final 5s Jain 0.985 ± 0.017.
-- Reno has a smaller mean absolute error under the linear model. Absolute ratio errors per trial: linear 0.516 ± 0.227, squared 6.058 ± 0.416.
-- CUBIC shared throughput more evenly than Reno in these trials. Its mean short-to-long throughput ratio was closer to 1, and its mean steady-state Jain index was higher.
+### Why
 
-Interpretation and assumptions:
+Reno adds about one packet per RTT, so the flow with the shorter RTT grows its
+window faster. What ratio that produces depends on how the two flows lose
+packets. If they lose independently and with the same probability, the simple
+model gives x0/x1 ≈ RTT1/RTT0. If the drop-tail queue overflows for both at
+the same moments, the two share one loss-cycle length T, the average window
+scales as T/RTT and the throughput as T/RTT², which is the squared ratio. Our
+Reno result is close to the linear case. We did not compare the two cwnd
+traces to see whether the losses were synchronized, so we cannot say more than
+that.
 
-Reno adds about one packet per RTT. With independent losses and similar loss probability, the simple model gives x0/x1 ≈ RTT1/RTT0. Drop-tail overflow can synchronize losses: both flows reduce windows at about the same times, but Reno's growth per second is proportional to 1/RTT. For a common loss-cycle length T, its average window therefore scales approximately as T/RTT and throughput as T/RTT². This explains why the squared ratio can fit better. A ratio alone does not prove synchronized losses; inspect both cwnd traces and retransmission intervals before claiming that mechanism.
+CUBIC's growth depends mostly on the time since the last loss, not on the
+RTT, which is why it is less biased. It is not unbiased: a window still becomes
+a rate by dividing by the RTT, and at windows this small its Reno-friendly mode
+and fast convergence also play a part.
 
-CUBIC grows mainly with elapsed time outside its Reno-friendly region, which can reduce RTT bias relative to synchronized Reno. It still divides a window by RTT to obtain a rate; equal throughputs are not guaranteed. At small windows, Reno-friendly behavior, fast convergence, loss synchronization and finite run length can weaken the expected improvement.
+The measured RTT ratio is 2.9 and not the 4 that `--delay1 40ms` against
+`--delay 10ms` would give alone (80 ms against 20 ms). Both flows wait in the
+same queue, and a shared queueing delay q turns the ratio into
+(RTT1,min + q) / (RTT0,min + q). That is why the comparison above uses the
+measured RTTs.
 
-Both RTTs include the shared queue. Adding a common queue delay q changes the ratio to (RTT1,min+q)/(RTT0,min+q), reducing it relative to the configured propagation ratio. The two senders sample at different instants, so their observed mean queue contributions need not match exactly. Always compare against the measured RTT ratios in the table.
+### Environment and data quality
 
-Environment and data quality:
-
-- `d40`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=40ms, loss=0%. VM CPU log: `e3_d40_cpu.jsonl`.
-- The analyzer reported no parser or sampling warnings. The busiest logical CPU sample in `data/e3/e3_d40_cpu.jsonl` was 43.88% across 673 approximately one-second samples. These readings cover the Linux VM.
+E3 ran on kernel `6.18.58.1-microsoft-standard-WSL2` (Ubuntu on WSL2, 20
+logical CPUs). The runner logged the VM's CPU use about once a second
+(`data/e3/e3_d40_cpu.jsonl`): the busiest logical CPU peaked at 43.88% across
+673 samples. That log covers the VM only, so it cannot rule out a busy host
+(see [Validation](#validation)). The analysis script reported no parser or
+sampling warnings.
 
 ## E4. BBR vs CUBIC
 
-BBR runs on snd0 → rcv0; CUBIC runs on snd1 → rcv1. Each paired flow lasts 60s, with 5 trials per buffer. Both sender propagation delays are equal. The default is C=50 Mbps and 10ms one-way delay. The network is restarted for each buffer size. The default bottleneck limits are 8, 83 and 333 packets.
-
-To reproduce the experiment:
+Network: `--bw 50 --delay 10ms` with `--buf 0.1`, `1` and `4` (8, 83 and 333
+packets), restarted for each buffer size. BBR runs from snd0 to rcv0 and CUBIC
+from snd1 to rcv1 at the same time for 60 s, over paths with the same delay.
+5 trials per buffer size.
 
 ```sh
 for buf in 0.1 1 4; do
@@ -412,7 +456,10 @@ python3 plot_e4.py
 
 ![E4 paired throughputs, throughput shares and fairness](plots/e4_competition.png)
 
-All measurements below are mean ± sample SD over five trials. Each flow's steady throughput x_i is the mean of its 0.5 s iperf3 intervals whose recorded start is at or after 5 s. Each trial contributes the shares x_i/(x0 + x1) and Jain's index J = (x0 + x1)² / [2(x0² + x1²)]. The table then averages those per-trial values.
+Every entry is the mean ± standard deviation over the 5 trials. Each flow's
+throughput x_i is the mean of its 0.5 s iperf3 intervals that start at or
+after 5 s. The shares x_i / (x0 + x1) and Jain's index
+J = (x0 + x1)² / [2(x0² + x1²)] are computed for each trial and then averaged.
 
 | B / BDP | BBR x0 (Mbps) | CUBIC x1 (Mbps) | BBR share | CUBIC share | Jain |
 |---|---|---|---|---|---|
@@ -420,30 +467,46 @@ All measurements below are mean ± sample SD over five trials. Each flow's stead
 | 1 | 41.976 ± 0.284 | 5.104 ± 0.282 | 0.892 ± 0.006 | 0.108 ± 0.006 | 0.620 ± 0.007 |
 | 4 | 19.139 ± 2.531 | 29.074 ± 2.608 | 0.397 ± 0.053 | 0.603 ± 0.053 | 0.952 ± 0.027 |
 
-Observed allocation:
+### What we see
 
-- B/BDP=0.1: BBR has the larger mean share. BBR exceeds 50% in 5 of 5 trials. Use the SD and individual trials to assess variability.
-- B/BDP=1: BBR has the larger mean share. BBR exceeds 50% in 5 of 5 trials. Use the SD and individual trials to assess variability.
-- B/BDP=4: CUBIC has the larger mean share. BBR exceeds 50% in 0 of 5 trials. Use the SD and individual trials to assess variability.
+BBR takes 97% of the throughput with the shallow buffer and 89% with
+B = BDP, and it has the larger share in all 5 trials of both. With the deep
+buffer the result reverses: CUBIC takes 60%, and BBR is below half in all 5
+trials. Jain's index goes from 0.53 to 0.95 (0.5 means one flow has
+everything, 1 means equal shares).
 
-Interpretation and deviations:
+The two flows together carry 46.4, 47.1 and 48.2 Mbps. Throughput counts
+payload only, so the link's ceiling is 47.8 Mbps (see
+[Validation](#validation)); sender-side intervals can exceed it briefly
+because of socket buffering.
 
-The hypothesis is that BBR dominates with shallow buffers and CUBIC can win with deep buffers. Shallow queues overflow during bursts/probing; CUBIC responds by reducing its window, while Linux BBRv1 primarily regulates its rate using bandwidth and minimum-RTT estimates. Deep queues let CUBIC retain more queued in-flight data, changing the competition against a paced flow. BBR still experiences recovery and in-flight limits, so it is inaccurate to say losses can never affect it.
+### Why
 
-These are mechanisms to compare with the measurements, not guaranteed outcomes. BBR does not keep the shared queue empty when CUBIC also uses it. If the predicted winner does not appear, compare measured data-socket RTTs, retransmissions and sampler periods in `data/e4`, then inspect qdisc/ping evidence, start skew, CPU load and whether the window/share is still drifting at the end of a trial. Kernel/BBR version, pacing/ACK behavior, queue synchronization and a finite 60-second observation can alter the allocation. Additional runs are needed to identify a cause; the winner alone cannot establish one.
+This is the pattern the handout predicts: BBR dominates with shallow buffers
+and CUBIC can win with deep ones. The mechanism we think is at work:
 
-Jain is 0.5 when one flow gets all the throughput and 1 at equal shares. Shares sum to 1 per trial. Equal sharing can still underutilize the link: check the throughput panel as well. Sender payload intervals can briefly exceed C because of socket buffering; C includes packet headers while iperf counts payload.
+- **Shallow buffer.** A small queue overflows whenever either flow probes for
+  more. CUBIC cuts its window at every loss. Linux BBRv1 sets its rate from its
+  bandwidth and minimum-RTT estimates and mostly ignores loss: alone at this
+  buffer size it retransmits about 8,000 packets in 60 s and keeps sending
+  ([E2](#e2-buffer-size-queueing-delay-and-utilization)). BBR is still subject
+  to loss recovery and its in-flight limit, so loss is not free for it.
+- **Deep buffer.** CUBIC can keep much more data queued, and BBR, which paces
+  and limits its own data in flight, ends up with the smaller share. BBR also
+  does not get the short queue it keeps when alone, because CUBIC fills it.
 
-Environment and data-quality evidence:
+We did not run a test that isolates either mechanism, and the split of
+throughput alone does not prove one.
 
-- `b0.1`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=10ms, loss=0%.
-  VM CPU log: `e4_b0.1_cpu.jsonl`.
-- `b1`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=10ms, loss=0%.
-  VM CPU log: `e4_b1_cpu.jsonl`.
-- `b4`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=10ms, loss=0%.
-  VM CPU log: `e4_b4_cpu.jsonl`.
+### Environment and data quality
 
-The analyzer reported no parser or sampling warnings. At 0.1 BDP, at least one one-second WSL CPU sample reached at least 90% on an individual logical CPU. The report flags that sample for review. The 1 and 4 BDP logs stayed below that threshold in their recorded samples.
+E4 ran on the same machine as E3 (kernel `6.18.58.1-microsoft-standard-WSL2`,
+Ubuntu on WSL2, 20 logical CPUs). The VM's CPU logs are
+`e4_b0.1_cpu.jsonl`, `e4_b1_cpu.jsonl` and `e4_b4_cpu.jsonl` in `data/e4/`.
+In the `--buf 0.1` runs at least one one-second sample shows a single logical
+CPU at 90% or more; the other two logs stay below that. We did not rerun those
+trials. Their five results agree closely (BBR share 0.967 ± 0.001). The
+analysis script reported no parser or sampling warnings.
 
 ## E5. Random (non-congestion) loss
 
@@ -459,8 +522,7 @@ way, so the numbers are comparable, but the 30 s runs average over fewer loss
 cycles.
 
 **Environment for E5 and E6:** WSL2 Ubuntu, kernel 6.6.87.2-microsoft-standard-WSL2,
-8 virtual CPUs (the Environment section above lists the machine used for E1
-and E2).
+8 virtual CPUs (machine 3 in [Environment](#environment)).
 
 ![E5 throughput against loss rate](plots/e5_loss.png)
 
@@ -562,19 +624,33 @@ Mean ± standard deviation over 5 trials.
 | CUBIC, HyStart off | 314.8 ± 11.2 | 237.0 ± 3.9 | 47.9 ± 0.1 |
 | Reno (from E1) | 318.8 ± 6.4 | 173.4 ± 2.8 | 47.8 ± 0.1 |
 
-**Result.** The hypothesis holds. With HyStart on, CUBIC stops slow start at
-about 172 packets, which is just past BDP + B = 166 (the path holds 83 in
-flight plus 83 in the queue), and loses 9 packets. With HyStart off, its cwnd
+**Result.** The hypothesis holds. With HyStart on, CUBIC leaves slow start
+at 125 packets (119 in one trial), keeps growing more slowly to a peak of about
+172, which is just past BDP + B = 166 (the path holds 83 in flight plus 83 in
+the queue), and loses 9 packets. With HyStart off, its cwnd
 keeps doubling to about 315 packets, the same peak as Reno's (319), and it
 retransmits 237 packets in the first 2 s. So HyStart is what keeps CUBIC's
 start-up clean. The steady-state throughput is the same in all three cases
-(47.8 to 47.9 Mbps), so HyStart only changes how the flow starts. It does not
-change the long-run rate.
+(47.8 to 47.9 Mbps), so HyStart changes how the flow starts and leaves the long-run rate alone.
 
 **Deviation: CUBIC without HyStart loses more than Reno** (237 vs 173), though
-the peak cwnd is the same. We did not isolate why. Our guess is that after the
+the peak cwnd is the same. Our guess is that after the
 first loss CUBIC cuts cwnd to 70% where Reno cuts to 50%, so CUBIC keeps
 sending a larger window into a queue that is already full and loses more
-packets while it recovers. This was not tested here. The Reno row also comes
+packets while it recovers. We did not test this. The Reno row also comes
 from 60 s flows while the CUBIC rows are 30 s, but both numbers only cover the
 first 2 s, so the flow length should not matter for them.
+
+## Team and contributions
+
+Each member ran their own experiments and wrote that part of the report.
+
+- **An Ngo**: the emulated network and the single-flow tooling
+  (`dumbbell.py`, `run_single.py`, `ccdata.py`, `plotstyle.py`), Validation,
+  E1 and E2 (`plot_e1.py`, `plot_e2.py`), the interactive page
+  (`build_explore.py`, `explore.html`), and the final edit of this report.
+- **Kevin Chau**: the two-flow experiments, E3 and E4. The paired runner and
+  its per-sender worker (`run_pair.py`, `cc_pair_worker.py`), the analysis
+  (`pairdata.py`), and `plot_e3.py` and `plot_e4.py`.
+- **Marl Jonson**: E5 and E6. Loss-rate file naming and the `--flow-s` option
+  in `run_single.py`, `plot_e5.py`, `plot_e6.py`, and the HyStart experiment.

@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCP congestion control study: explore the results</title>
+<!-- Source of explore.html. build_explore.py embeds the measured data at the
+     marker in the last script block. Edit this file, then rebuild. -->
+<style>
+  :root {
+    --ink: #191919; --ink-2: #666666; --line: #e3e3e3; --grid: #ececec;
+    --bg: #fafaf8; --card: #ffffff; --soft: #f3f2ee;
+    --on: #f47230; --off: #8e44ad; --reno: #257de0; --bbr: #00b894;
+    --good: #1c7c54;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+  nav { position: sticky; top: 0; z-index: 5; background: rgba(250,250,248,.94);
+        backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; gap: 22px; align-items: center; height: 52px; font-size: 15px; }
+  nav b { margin-right: auto; }
+  nav a { color: var(--ink-2); text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+  header { padding: 56px 0 36px; }
+  .eyebrow { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+  h1 { font-size: 44px; line-height: 1.12; margin: 10px 0 16px; letter-spacing: -.01em; }
+  h2 { font-size: 28px; line-height: 1.2; margin: 6px 0 14px; }
+  h3 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 20px; color: #333; max-width: 46em; }
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  .two { display: grid; grid-template-columns: 1.05fr .95fr; gap: 36px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  .muted { color: var(--ink-2); }
+  .small { font-size: 14.5px; }
+  code, pre { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 14.5px; }
+  pre { background: #1f2328; color: #f1f1f1; padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 0 0 14px; }
+  pre .c { color: #9aa4ae; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  pre code { background: none; padding: 0; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0 4px; }
+  .fact { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .fact b { display: block; font-size: 22px; }
+  .fact span { font-size: 13.5px; color: var(--ink-2); }
+
+  /* observation bars */
+  .bars { display: grid; gap: 10px; margin-top: 6px; }
+  .bar-row { display: grid; grid-template-columns: 84px 1fr 96px; gap: 12px; align-items: center; font-size: 15px; }
+  .bar-track { height: 18px; }
+  .bar-fill { height: 18px; border-radius: 0 4px 4px 0; min-width: 3px; }
+  .bar-row b { font-variant-numeric: tabular-nums; }
+
+  /* explorer */
+  .controls { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: center; margin-bottom: 14px; }
+  .control { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+  .control > span { color: var(--ink-2); }
+  .seg { display: inline-flex; border: 1px solid #cfcfcf; border-radius: 9px; overflow: hidden; background: var(--card); }
+  .seg button { border: 0; background: none; padding: 8px 15px; font: inherit; font-size: 15px; cursor: pointer; color: var(--ink); }
+  .seg button + button { border-left: 1px solid #cfcfcf; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .seg.big button { padding: 10px 20px; font-size: 16.5px; font-weight: 600; }
+  .seg.big button[data-v="on"][aria-pressed="true"] { background: var(--on); }
+  .seg.big button[data-v="off"][aria-pressed="true"] { background: var(--off); }
+  label.chip { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  label.chip input { width: 17px; height: 17px; accent-color: var(--ink); }
+  .swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; }
+  .explorer { display: grid; grid-template-columns: 1fr 250px; gap: 20px; }
+  .chartbox { position: relative; }
+  .chartbox svg { display: block; width: 100%; height: auto; }
+  .chart-title { font-size: 14.5px; font-weight: 600; margin: 4px 0 2px; }
+  .tiles { display: grid; gap: 12px; align-content: start; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--card); }
+  .tile .k { font-size: 13.5px; color: var(--ink-2); }
+  .tile .v { font-size: 30px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile .s { font-size: 13.5px; color: var(--ink-2); }
+  .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid #cfcfcf; border-radius: 8px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.10); padding: 8px 10px; font-size: 13.5px; min-width: 170px; display: none; z-index: 3; }
+  .tip .row { display: flex; justify-content: space-between; gap: 14px; }
+  .tip .row b { font-variant-numeric: tabular-nums; }
+  .story { margin-top: 14px; padding: 14px 16px; background: var(--soft); border-radius: 10px; font-size: 16px; }
+  .story ol { margin: 6px 0 0; padding-left: 22px; }
+  .story li { margin-bottom: 4px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 16px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  th { font-size: 13.5px; color: var(--ink-2); font-weight: 600; }
+  td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .verdict { display: inline-block; padding: 4px 11px; border-radius: 999px; background: #e3f3ea; color: var(--good); font-weight: 650; font-size: 15px; }
+  .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  footer { padding: 30px 0 60px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 14.5px; }
+  nav .sep { width: 1px; height: 18px; background: #cfcfcf; }
+  .band { background: var(--soft); border-radius: 14px; padding: 30px 32px 22px; margin: 10px 0 0; border-top: 0; }
+  .legend { float: right; font-weight: 400; color: var(--ink-2); }
+  .legend span { margin-left: 14px; }
+  .seg.algo button[data-v="reno"][aria-pressed="true"] { background: var(--reno); }
+  .seg.algo button[data-v="cubic"][aria-pressed="true"] { background: var(--on); }
+  .seg.algo button[data-v="bbr"][aria-pressed="true"] { background: var(--bbr); }
+  .share-track { display: flex; height: 34px; border-radius: 8px; overflow: hidden; gap: 2px; margin-top: 12px; }
+  .share-labels { display: flex; justify-content: space-between; margin-top: 8px; font-size: 15.5px; }
+  #bufStory, #shapeStory, #lossStory { margin-top: 16px; }
+  @media (max-width: 900px) {
+    .two, .explorer, .cols3 { grid-template-columns: 1fr; }
+    .facts { grid-template-columns: repeat(2, 1fr); }
+    h1 { font-size: 34px; }
+    nav a { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <b>TCP congestion control study</b>
+  <a href="#hypothesis">Hypothesis</a>
+  <a href="#try">Flip the switch</a>
+  <a href="#result">Result</a>
+  <span class="sep"></span>
+  <a href="#shapes">Algorithms</a>
+  <a href="#buffers">Queue size</a>
+  <a href="#loss">Random loss</a>
+  <a href="#trap">A trap</a>
+</div></nav>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">CS 158A · Reno vs CUBIC vs BBR on an emulated network · Experiment 6</div>
+  <h1>Is HyStart why CUBIC starts so cleanly?</h1>
+  <p class="lede">Every TCP flow begins by doubling its sending window until something tells it to
+  stop. In our measurements Reno lost 173 packets doing that and CUBIC lost 9. We guessed the reason,
+  then turned it off in the kernel to find out.</p>
+  <div class="facts">
+    <div class="fact"><b>50 Mbps</b><span>bottleneck link rate, C</span></div>
+    <div class="fact"><b>20 ms</b><span>round-trip time with an empty queue</span></div>
+    <div class="fact"><b>83 packets</b><span>in flight fills the pipe (BDP = C × RTT)</span></div>
+    <div class="fact"><b>83 packets</b><span>bottleneck queue, B = 1 × BDP</span></div>
+  </div>
+</header>
+
+<section id="setup">
+  <div class="two">
+    <div>
+      <div class="eyebrow">The network</div>
+      <h2>One bottleneck, built in Mininet</h2>
+      <p>Two senders and two receivers share one slow link. Everything else is fast, so the queue in
+      front of that link is the only place packets wait or get dropped.</p>
+      <p>The path holds <b>166 packets</b> at most: 83 travelling (the bandwidth-delay product) plus 83
+      waiting in the queue. A sender whose window goes past 166 has nowhere to put the extra packets,
+      and the queue drops them.</p>
+      <p class="muted small">Each trial is one <code>iperf3</code> flow from snd0 to rcv0 while a loop
+      reads the kernel's window (<code>cwnd</code>) and round-trip time for that socket about every 15 ms
+      with <code>ss -tin</code>.</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 460 230" role="img" aria-label="Dumbbell topology: two senders, two switches joined by the bottleneck link, two receivers">
+        <g font-family="system-ui, sans-serif" font-size="13" fill="#191919">
+          <g stroke="#9a9a9a" stroke-width="2" fill="none">
+            <path d="M70 60 L165 115 M70 170 L165 115 M295 115 L390 60 M295 115 L390 170"/>
+          </g>
+          <line x1="165" y1="115" x2="295" y2="115" stroke="#191919" stroke-width="7"/>
+          <g fill="#fff" stroke="#191919" stroke-width="1.5">
+            <rect x="22" y="42" width="62" height="36" rx="7"/><rect x="22" y="152" width="62" height="36" rx="7"/>
+            <rect x="376" y="42" width="62" height="36" rx="7"/><rect x="376" y="152" width="62" height="36" rx="7"/>
+            <circle cx="165" cy="115" r="22"/><circle cx="295" cy="115" r="22"/>
+          </g>
+          <g text-anchor="middle">
+            <text x="53" y="65">snd0</text><text x="53" y="175">snd1</text>
+            <text x="407" y="65">rcv0</text><text x="407" y="175">rcv1</text>
+            <text x="165" y="120">s1</text><text x="295" y="120">s2</text>
+            <text x="230" y="98" font-weight="600">50 Mbps</text>
+            <text x="230" y="158" fill="#666">queue: 83 packets</text>
+            <text x="112" y="72" fill="#666">10 ms</text><text x="112" y="166" fill="#666">10 ms</text>
+            <text x="230" y="214" fill="#666">bottleneck: the only place packets queue or drop</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section id="noticed">
+  <div class="two">
+    <div>
+      <div class="eyebrow">01 · What we noticed</div>
+      <h2>Reno and CUBIC start the same way, and lose very different amounts</h2>
+      <p>Both begin in <b>slow start</b>: the window doubles every round trip until the first sign of
+      trouble. On paper they should overshoot the path equally.</p>
+      <p>In our first experiment (one flow, 60 s, 5 trials each) they didn't. These are the
+      retransmitted packets in the first 2 seconds:</p>
+    </div>
+    <div class="card">
+      <h3>Retransmits in the first 2 s</h3>
+      <p class="muted small">Experiment 1, mean of 5 trials (± standard deviation)</p>
+      <div class="bars" id="obsbars"></div>
+    </div>
+  </div>
+</section>
+
+<section id="hypothesis">
+  <div class="eyebrow">02 · Hypothesis</div>
+  <h2>Linux CUBIC has an early exit from slow start, called HyStart</h2>
+  <div class="cols3">
+    <div class="card">
+      <h3>What HyStart does</h3>
+      <p class="small">Plain slow start only stops when a packet is lost, which is after the queue has
+      already overflowed. HyStart watches for signs that the queue is <i>starting</i> to fill, such as
+      the round-trip time creeping up, and leaves slow start before anything is dropped.</p>
+    </div>
+    <div class="card">
+      <h3>What we predicted</h3>
+      <p class="small">With HyStart switched off, CUBIC's slow start overshoots like Reno's: the window
+      goes far past 166 packets and the retransmits in the first 2 s climb to Reno's level.</p>
+    </div>
+    <div class="card">
+      <h3>How it could be wrong</h3>
+      <p class="small">If CUBIC still lost about 9 packets with HyStart off, something else was ending
+      slow start early and our explanation in Experiment 1 was wrong.</p>
+    </div>
+  </div>
+  <div style="margin-top:22px" class="two">
+    <div>
+      <h3>The experiment</h3>
+      <p>Same network as before, CUBIC only. Five 30 s flows with HyStart on, five with it off.
+      HyStart is a parameter of the kernel's CUBIC module, so switching it off takes one line:</p>
+    </div>
+    <div>
+<pre><code><span class="c"># 5 trials, HyStart on (the default)</span>
+sudo python3 run_single.py --exp e6 --buf 1 --algos cubic --flow-s 30
+<span class="c"># switch it off, 5 more trials</span>
+echo 0 | sudo tee /sys/module/tcp_cubic/parameters/hystart</code></pre>
+    </div>
+  </div>
+</section>
+
+<section id="try">
+  <div class="eyebrow">03 · Try it</div>
+  <h2>Flip the switch</h2>
+  <p class="lede" style="font-size:18px">Each line is the kernel's congestion window from one flow we measured.
+  Hover the chart to read values.</p>
+
+  <div class="controls">
+    <div class="control"><span>HyStart</span>
+      <div class="seg big" id="sw" role="group" aria-label="HyStart">
+        <button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button>
+      </div>
+    </div>
+    <div class="control"><span>Also show</span>
+      <label class="chip"><input type="checkbox" id="showOther"><span class="swatch" id="otherSw"></span><span id="otherLbl"></span></label>
+      <label class="chip"><input type="checkbox" id="showReno"><span class="swatch" style="background:var(--reno)"></span>Reno</label>
+    </div>
+    <div class="control"><span>Trial</span>
+      <div class="seg" id="trialSeg" role="group" aria-label="Trial"></div>
+    </div>
+    <div class="control"><span>View</span>
+      <div class="seg" id="viewSeg" role="group" aria-label="View">
+        <button data-v="start" aria-pressed="true">First 3 s</button><button data-v="whole" aria-pressed="false">Whole flow</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="explorer">
+    <div class="card">
+      <div class="chart-title">Congestion window, cwnd (packets)</div>
+      <div class="chartbox" id="cwndBox"><svg id="cwndSvg" viewBox="0 0 760 360"></svg><div class="tip" id="tip"></div></div>
+      <div id="rttWrap">
+        <div class="chart-title" style="margin-top:10px">Round-trip time (ms)</div>
+        <div class="chartbox"><svg id="rttSvg" viewBox="0 0 760 170"></svg></div>
+      </div>
+      <div class="muted small" id="axisNote">x axis: time since sampling started (s). The flow starts about 0.1 s in.</div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </div>
+  <div class="story" id="story"></div>
+</section>
+
+<section id="result">
+  <div class="eyebrow">04 · Result</div>
+  <h2>The hypothesis holds <span class="verdict">confirmed</span></h2>
+  <div class="two">
+    <div>
+      <table id="resTable" aria-label="E6 results, mean and standard deviation over 5 trials"></table>
+      <p class="muted small" style="margin-top:10px">Mean ± standard deviation over 5 trials. Peak cwnd
+      and retransmits cover the first 2 s; throughput is the mean after the first 5 s.</p>
+    </div>
+    <div>
+      <p>With HyStart off, CUBIC's window reaches about twice what the path holds, the same peak as
+      Reno's, and the retransmits go from <b>9 to 237</b>.</p>
+      <p>The rest of the flow is unchanged: steady-state throughput is the same in all three rows.
+      Switch the view above to "Whole flow" to see the two CUBIC traces settle into the same
+      sawtooth.</p>
+      <p>The 9 losses with HyStart on come after slow start. HyStart leaves it at about 125 packets,
+      well under the 166 the path holds, and CUBIC then keeps growing more slowly until it passes 166
+      and the queue overflows.</p>
+    </div>
+  </div>
+</section>
+
+<section id="open">
+  <div class="eyebrow">05 · Open questions and caveats</div>
+  <h2>What we can't claim</h2>
+  <div class="cols3">
+    <div class="card">
+      <h3>CUBIC without HyStart loses more than Reno</h3>
+      <p class="small">237 against 173, from the same peak. The traces suggest why. After its first loss
+      CUBIC cuts to 70% of the window, about 231 packets, still far above the 166 the path holds. It
+      needs two more cuts (to 161, then 116) before it fits. Reno's first cut to 50% lands at 168,
+      about capacity, and it cuts once more, to 84. A window that stays above capacity keeps sending
+      into a full queue. That fits the numbers, but we did not run a test that isolates it.</p>
+    </div>
+    <div class="card">
+      <h3>Shorter flows, two machines</h3>
+      <p class="small">The CUBIC flows here are 30 s; the Reno flows are the 60 s ones from Experiment 1,
+      measured on a different machine (same network settings). Both comparisons only use the first
+      2 s, where flow length doesn't matter, but it is not a same-day, same-machine comparison.</p>
+    </div>
+    <div class="card">
+      <h3>One network</h3>
+      <p class="small">50 Mbps, 20 ms, a queue of exactly one BDP. With a much deeper queue the
+      overshoot would fit and HyStart would matter less; with a shallow one, more. We tested neither.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="more">
+  <div class="eyebrow">The rest of the study</div>
+  <h2>Three more things to poke at</h2>
+  <p class="lede" style="font-size:18px">Same network, same three algorithms. The full study is 195 measured
+  flows across six experiments; these are the parts that are most fun to explore. Every chart is drawn from the measured data.</p>
+</section>
+
+<section id="shapes">
+  <div class="eyebrow">06 · Experiment 1 · one flow at a time</div>
+  <h2>Three algorithms, three shapes</h2>
+  <p>Each algorithm has its own idea of how fast to send, and you can see it in the window over time.</p>
+  <div class="controls">
+    <div class="control"><span>Algorithm</span>
+      <div class="seg big algo" id="algoSeg" role="group" aria-label="Algorithm">
+        <button data-v="reno">Reno</button><button data-v="cubic">CUBIC</button><button data-v="bbr">BBR</button>
+      </div>
+    </div>
+    <div class="control"><span>View</span>
+      <div class="seg" id="shapeView" role="group" aria-label="View">
+        <button data-v="whole">Whole flow (60 s)</button><button data-v="zoom">10 s close-up</button>
+      </div>
+    </div>
+  </div>
+  <div class="explorer">
+    <div class="card">
+      <div class="chart-title">Congestion window, cwnd (packets) · trial 1</div>
+      <div class="chartbox"><svg id="shapeSvg"></svg><div class="tip"></div></div>
+    </div>
+    <div class="tiles" id="shapeTiles"></div>
+  </div>
+  <div class="story" id="shapeStory"></div>
+</section>
+
+<section id="buffers">
+  <div class="eyebrow">07 · Experiments 2 and 4 · the queue in front of the slow link</div>
+  <h2>How big should the queue be?</h2>
+  <p>A queue that is too small wastes the link. One that is too big makes every packet wait. Pick a size
+  and see what each algorithm does with it, alone and then against each other.</p>
+  <div class="controls">
+    <div class="control"><span>Queue size</span>
+      <div class="seg big" id="bufSeg" role="group" aria-label="Queue size">
+        <button data-v="0.1">0.1 × BDP · 8 packets</button><button data-v="1">1 × BDP · 83 packets</button><button data-v="4">4 × BDP · 333 packets</button>
+      </div>
+    </div>
+  </div>
+  <div class="two" style="grid-template-columns: 1.25fr .75fr; gap: 20px">
+    <div class="card">
+      <div class="chart-title">One flow alone: time each packet waits in the queue (ms) · trial 1
+        <span class="legend" id="bufLegend"></span></div>
+      <div class="chartbox"><svg id="bufSvg"></svg><div class="tip"></div></div>
+      <table id="bufTable" style="margin-top:8px" aria-label="E2 results for this queue size"></table>
+      <p class="muted small" style="margin:8px 0 0">Mean ± standard deviation over 5 trials. "Link used" tops out
+      at 95.6%, because the link rate counts packet headers and the throughput doesn't.</p>
+    </div>
+    <div>
+      <div class="card">
+        <h3>BBR and CUBIC sharing the link</h3>
+        <p class="muted small">Two flows at once, same queue size. Share of the combined throughput, 5 trials.</p>
+        <div class="share" id="shareBar"></div>
+        <div class="small" id="shareNote" style="margin-top:10px"></div>
+      </div>
+      <div class="story" id="bufStory"></div>
+    </div>
+  </div>
+</section>
+
+<section id="loss">
+  <div class="eyebrow">08 · Experiment 5 · loss that isn't congestion</div>
+  <h2>What if the network just drops packets?</h2>
+  <p>Wireless links lose packets at random, with no queue involved. Here the bottleneck drops a fixed
+  share of packets while the link is otherwise fine. Pick a loss rate.</p>
+  <div class="controls">
+    <div class="control"><span>Packets dropped</span>
+      <div class="seg big" id="lossSeg" role="group" aria-label="Loss rate"></div>
+    </div>
+  </div>
+  <div class="explorer">
+    <div class="card">
+      <div class="chart-title">Throughput (Mbps) against loss rate, both on log scales
+        <span class="legend" id="lossLegend"></span></div>
+      <div class="chartbox"><svg id="lossSvg"></svg></div>
+      <p class="muted small" style="margin:6px 0 0">Points are means of 5 trials, bars one standard deviation.
+      Flows are 60 s at 0.01% and 30 s at the other rates.</p>
+    </div>
+    <div class="tiles" id="lossTiles"></div>
+  </div>
+  <div class="story" id="lossStory"></div>
+</section>
+
+<section id="trap">
+  <div class="two">
+    <div>
+      <div class="eyebrow">09 · A trap we fell into</div>
+      <h2>The day our 50 Mbps link carried 25.7</h2>
+      <p>Our first test flow got half the expected rate, and nothing in the code was wrong. A stress
+      test was running on the computer's host OS, and it was taking CPU time from the Linux VM that
+      emulates the network. The emulated link releases packets from kernel timers, and timers on a paused CPU fire
+      late.</p>
+      <p>Inside the VM, <code>top</code> still showed 95% idle, because a VM can't see time it wasn't
+      given. We only found it by timing a busy loop, which turned out to be stalled about 70% of the
+      time.</p>
+      <p class="muted small">Later, a lighter background job doubled BBR's measured queueing delay
+      (3.4 to about 7 ms) while leaving Reno and CUBIC untouched. You only see it if you watch the
+      host's CPU.</p>
+    </div>
+    <div class="card">
+      <h3>Same code, same network</h3>
+      <p class="muted small">30 s CUBIC flow on the 50 Mbps link, throughput at the receiver</p>
+      <div class="bars" id="trapbars"></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  CS 158A, San José State University · An Ngo, Kevin Chau, Marl Jonson · Data, scripts and the full report (Experiments 1 to 6):
+  github.com/makinchii/cs158a/tree/main/project-cc<br>
+  Mininet 2.3.0 on WSL2 (Linux 6.6), iperf3, Linux CUBIC and BBRv1. This page is built from the raw trial files by <code>build_explore.py</code>.
+</footer>
+</div>
+
+<script>
+const DATA = /*DATA*/;
+
+// ================================================================ helpers
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
+const sd = a => { const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
+const pm = (a, d = 1) => `${mean(a).toFixed(d)} ± ${sd(a).toFixed(d)}`;
+const pct = (v, d = 0) => (100 * v).toFixed(d) + '%';
+
+const COLOUR = { reno: '#257de0', cubic: '#f47230', bbr: '#00b894', on: '#f47230', off: '#8e44ad' };
+const ALGOS = ['reno', 'cubic', 'bbr'];
+const ALGO = { reno: 'Reno', cubic: 'CUBIC', bbr: 'BBR' };
+const swatch = (c, h = 4) => `<span class="swatch" style="background:${c};height:${h}px"></span>`;
+const legend = keys => keys.map(k => `<span>${swatch(COLOUR[k])} ${ALGO[k]}</span>`).join('');
+
+/* A segmented control: buttons carry data-v; obj[key] holds the choice. */
+function seg(id, obj, key, redraw, cast = v => v) {
+  const box = $(id);
+  const sync = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(cast(b.dataset.v) === obj[key])); };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b) { obj[key] = cast(b.dataset.v); sync(); redraw(); }
+  });
+  sync();
+}
+
+// ================================================================ charts
+const M = { l: 52, r: 16, t: 14, b: 36 };
+let clipId = 0;
+/* Clears svg and draws grid, tick labels and the x label. o: W, H, x: [lo, hi],
+   y: [lo, hi], xticks, yticks, xlabel, xlog, ylog, xfmt, yfmt. Returns the
+   scales; data drawn with path() is clipped to the plot area. */
+function axes(svg, o) {
+  svg.innerHTML = '';
+  svg.setAttribute('viewBox', `0 0 ${o.W} ${o.H}`);
+  const fx = o.xlog ? Math.log10 : v => v, fy = o.ylog ? Math.log10 : v => v;
+  const sx = v => M.l + (fx(v) - fx(o.x[0])) / (fx(o.x[1]) - fx(o.x[0])) * (o.W - M.l - M.r);
+  const sy = v => o.H - M.b - (fy(v) - fy(o.y[0])) / (fy(o.y[1]) - fy(o.y[0])) * (o.H - M.t - M.b);
+  const clip = 'clip' + (++clipId);
+  const cp = el('clipPath', { id: clip });
+  cp.append(el('rect', { x: M.l, y: M.t - 4, width: o.W - M.l - M.r, height: o.H - M.t - M.b + 4 }));
+  svg.append(cp);
+  for (const v of o.yticks) {
+    svg.append(el('line', { x1: M.l, x2: o.W - M.r, y1: sy(v), y2: sy(v), stroke: '#ececec' }));
+    svg.append(el('text', { x: M.l - 8, y: sy(v) + 4, 'text-anchor': 'end', 'font-size': 12, fill: '#666' }, o.yfmt ? o.yfmt(v) : v));
+  }
+  for (const v of o.xticks)
+    svg.append(el('text', { x: sx(v), y: o.H - M.b + 17, 'text-anchor': 'middle', 'font-size': 12, fill: '#666' }, o.xfmt ? o.xfmt(v) : v));
+  svg.append(el('line', { x1: M.l, x2: o.W - M.r, y1: o.H - M.b, y2: o.H - M.b, stroke: '#bdbdbd' }));
+  if (o.xlabel) svg.append(el('text', { x: (M.l + o.W - M.r) / 2, y: o.H - 3, 'text-anchor': 'middle', 'font-size': 12, fill: '#666' }, o.xlabel));
+  svg.append(el('line', { class: 'cross', y1: M.t, y2: o.H - M.b, stroke: '#191919', 'stroke-width': 1, visibility: 'hidden' }));
+  return { sx, sy, W: o.W, H: o.H, x: o.x, y: o.y, clip };
+}
+function refLine(svg, a, y, label, above = true, dash = '5 4') {
+  svg.append(el('line', { x1: M.l, x2: a.W - M.r, y1: a.sy(y), y2: a.sy(y), stroke: '#191919', 'stroke-width': 1, 'stroke-dasharray': dash }));
+  svg.append(el('text', { x: a.W - M.r - 4, y: a.sy(y) + (above ? -6 : 15), 'text-anchor': 'end', 'font-size': 12.5, fill: '#191919',
+                          'paint-order': 'stroke', stroke: '#fff', 'stroke-width': 3 }, label));
+}
+function path(svg, a, xs, ys, colour, focus = true) {
+  let d = '';
+  for (let i = 0; i < xs.length; i++) d += (i ? 'L' : 'M') + a.sx(xs[i]).toFixed(1) + ' ' + a.sy(ys[i]).toFixed(1);
+  svg.append(el('path', { d, fill: 'none', stroke: colour, 'stroke-width': focus ? 2.2 : 1.6, 'stroke-opacity': focus ? 1 : 0.55,
+                          'stroke-linejoin': 'round', 'clip-path': `url(#${a.clip})` }));
+}
+function callout(svg, a, x, y, text, colour, dx = 10, dy = -10) {
+  svg.append(el('circle', { cx: a.sx(x), cy: a.sy(y), r: 5, fill: colour, stroke: '#fff', 'stroke-width': 2 }));
+  svg.append(el('text', { x: a.sx(x) + dx, y: a.sy(y) + dy, 'font-size': 12.5, fill: '#191919', 'font-weight': 600,
+                          'paint-order': 'stroke', stroke: '#fff', 'stroke-width': 4 }, text));
+}
+
+/* Hover layer. Each draw function stores hov[svgId] = { a, head(x), series:
+   [{ name, colour, xs, value(i) }] }; one listener per chart reads it. */
+const hov = {};
+function nearest(xs, x) {
+  let lo = 0, hi = xs.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (xs[mid] < x) lo = mid; else hi = mid; }
+  return Math.abs(xs[lo] - x) < Math.abs(xs[hi] - x) ? lo : hi;
+}
+function hoverable(svgId) {
+  const svg = $(svgId), box = svg.parentElement, tip = box.querySelector('.tip');
+  const hide = () => { tip.style.display = 'none'; const c = svg.querySelector('.cross'); if (c) c.setAttribute('visibility', 'hidden'); };
+  box.addEventListener('mousemove', ev => {
+    const h = hov[svgId];
+    if (!h) return;
+    const rect = svg.getBoundingClientRect();
+    const vx = (ev.clientX - rect.left) / rect.width * h.a.W;
+    const x = h.a.x[0] + (vx - M.l) / (h.a.W - M.l - M.r) * (h.a.x[1] - h.a.x[0]);
+    if (x < h.a.x[0] || x > h.a.x[1]) return hide();
+    const cross = svg.querySelector('.cross');
+    cross.setAttribute('x1', vx); cross.setAttribute('x2', vx); cross.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<div class="muted" style="margin-bottom:4px">${h.head(x)}</div>` + h.series.map(s =>
+      `<div class="row"><span>${swatch(s.colour)} ${s.name}</span><b>${s.value(nearest(s.xs, x))}</b></div>`).join('');
+    tip.style.display = 'block';
+    const px = ev.clientX - rect.left, flip = px > rect.width * 0.6;
+    tip.style.left = (flip ? px - tip.offsetWidth - 14 : px + 14) + 'px';
+    tip.style.top = Math.max(4, ev.clientY - rect.top - 30) + 'px';
+  });
+  box.addEventListener('mouseleave', hide);
+}
+const tile = (label, value, sub, colour) =>
+  `<div class="tile"><div class="k">${label}</div><div class="v" style="color:${colour}">${value}</div><div class="s">${sub}</div></div>`;
+
+// ================================================================ static bars
+function bars(target, rows, max, unit) {
+  $(target).innerHTML = rows.map(r =>
+    `<div class="bar-row"><span>${r.name}</span>
+       <div class="bar-track"><div class="bar-fill" style="width:${100 * r.value / max}%;background:${r.colour}"></div></div>
+       <b>${r.label}${unit}</b></div>`).join('');
+}
+bars('obsbars', [
+  { name: 'Reno', value: 173, label: '173 ± 3', colour: COLOUR.reno },
+  { name: 'CUBIC', value: 9, label: '9 ± 1', colour: COLOUR.cubic },
+  { name: 'BBR', value: 218, label: '218 ± 2', colour: COLOUR.bbr }], 230, '');
+bars('trapbars', [
+  { name: 'Host busy', value: 25.7, label: '25.7', colour: '#b0b0b0' },
+  { name: 'Host idle', value: 47.7, label: '47.7', colour: COLOUR.cubic }], 50, ' Mbps');
+
+// ================================================================ E6: HyStart
+const E6 = DATA.e6, CASES = E6.cases;
+const CASE_NAME = { on: 'CUBIC, HyStart on', off: 'CUBIC, HyStart off', reno: 'Reno' };
+const CAP = E6.bdp + E6.buffer;                    // packets the path holds
+const col = (key, field) => CASES[key].trials.map(t => t[field]);
+const s6 = { hystart: 'on', other: false, reno: false, trial: 0, view: 'start' };
+const other = () => (s6.hystart === 'on' ? 'off' : 'on');
+
+function capacityLines(svg, a) {
+  refLine(svg, a, CAP, `path full: BDP + B = ${Math.round(CAP)} packets`);
+  refLine(svg, a, E6.bdp, `pipe full, queue empty: BDP = ${Math.round(E6.bdp)}`, false);
+}
+function drawE6() {
+  const start = s6.view === 'start', xmax = start ? 3 : 30;
+  const keys = [...(s6.reno ? ['reno'] : []), ...(s6.other ? [other()] : []), s6.hystart];   // focus last: on top
+  const svg = $('cwndSvg');
+  const a = axes(svg, { W: 760, H: 360, x: [0, xmax], y: [0, 350], yticks: [0, 50, 100, 150, 200, 250, 300, 350],
+                        xticks: start ? [0, 0.5, 1, 1.5, 2, 2.5, 3] : [0, 5, 10, 15, 20, 25, 30],
+                        xlabel: start ? '' : 'time since sampling started (s)' });
+  capacityLines(svg, a);
+  const series = keys.map(key => {
+    const tr = CASES[key].trials[s6.trial];
+    const xs = start ? tr.t : tr.whole_t, ys = start ? tr.cwnd : tr.whole_cwnd;
+    path(svg, a, xs, ys, COLOUR[key], key === s6.hystart);
+    return { name: CASE_NAME[key], colour: COLOUR[key], xs,
+             value: i => `${ys[i]} pkts` + (start && Number.isFinite(tr.rtt[i]) ? ` · ${tr.rtt[i].toFixed(1)} ms` : '') };
+  });
+  hov.cwndSvg = { a, series: series.reverse(), head: x => `t = ${x.toFixed(start ? 2 : 1)} s · trial ${s6.trial + 1}` };
+
+  const f = CASES[s6.hystart].trials[s6.trial];
+  if (start) {
+    const ip = f.cwnd.indexOf(f.peak);
+    if (s6.hystart === 'on') {
+      callout(svg, a, f.exit.t, f.exit.cwnd, `HyStart leaves slow start at ${f.exit.cwnd}`, COLOUR.on, 12, 16);
+      callout(svg, a, f.t[ip], f.peak, `peak ${f.peak}: queue overflows, ${f.retransmits} packets lost`, COLOUR.on, 10, -10);
+    } else {
+      callout(svg, a, f.t[ip], f.peak, `slow start runs to ${f.peak}`, COLOUR.off, 12, 2);
+    }
+  }
+  $('rttWrap').style.display = start ? '' : 'none';
+  $('axisNote').style.display = start ? '' : 'none';
+  if (start) {
+    const rs = $('rttSvg');
+    const r = axes(rs, { W: 760, H: 170, x: [0, 3], y: [15, 45], xticks: [0, 0.5, 1, 1.5, 2, 2.5, 3], yticks: [20, 30, 40],
+                         xlabel: 'time since sampling started (s)' });
+    refLine(rs, r, E6.rtt_min_ms, 'empty queue: 20 ms', false);
+    refLine(rs, r, 2 * E6.rtt_min_ms, 'full queue: 40 ms');
+    for (const key of keys) {
+      const tr = CASES[key].trials[s6.trial];
+      const idx = tr.rtt.map((v, i) => Number.isFinite(v) ? i : -1).filter(i => i >= 0);
+      path(rs, r, idx.map(i => tr.t[i]), idx.map(i => tr.rtt[i]), COLOUR[key], key === s6.hystart);
+    }
+  }
+  const k = s6.hystart, c = COLOUR[k];
+  $('tiles').innerHTML =
+    tile('Retransmits, first 2 s', f.retransmits, `this trial · 5 trials: ${pm(col(k, 'retransmits'))}`, c) +
+    tile('Peak cwnd, first 2 s', f.peak, `packets · 5 trials: ${pm(col(k, 'peak'))}<br>the path holds ${Math.round(CAP)}`, c) +
+    tile('Throughput after 5 s', f.mbps.toFixed(1), `Mbps · 5 trials: ${pm(col(k, 'mbps'))}`, c) +
+    `<div class="tile"><div class="k">Reading the chart</div><div class="s" style="margin-top:4px">
+       ${swatch(c, 5)} ${CASE_NAME[k]} (thick line)<br>
+       Dashed lines: what the path can hold. Above the top one, packets are dropped.</div></div>`;
+  $('story').innerHTML = k === 'on'
+    ? `<b>HyStart on, trial ${s6.trial + 1}.</b><ol>
+        <li>The window doubles each round trip, as in any slow start.</li>
+        <li>At ${f.exit.t.toFixed(2)} s the round-trip time has started to rise above 20 ms: the queue is filling. HyStart ends slow start at <b>${f.exit.cwnd} packets</b>, before anything is lost.</li>
+        <li>CUBIC keeps growing, more slowly, reaches <b>${f.peak}</b>, just past the ${Math.round(CAP)} the path holds, and loses <b>${f.retransmits} packets</b>.</li></ol>`
+    : `<b>HyStart off, trial ${s6.trial + 1}.</b><ol>
+        <li>Nothing stops slow start until a packet is lost, and a loss takes a round trip to notice. The window reaches <b>${f.peak} packets</b>, about twice what the path holds.</li>
+        <li>CUBIC cuts to 70%, about ${f.exit.cwnd}. That is still above ${Math.round(CAP)}, so the queue overflows again and the window is cut twice more: the staircase after the spike.</li>
+        <li><b>${f.retransmits} packets</b> are retransmitted in the first 2 s, almost all in the first half second.</li></ol>`;
+  $('otherLbl').textContent = 'HyStart ' + other();
+  $('otherSw').style.background = COLOUR[other()];
+}
+function e6Table() {
+  const row = k => `<tr><td>${swatch(COLOUR[k])} ${CASES[k].label}</td>
+    <td class="n">${pm(col(k, 'peak'))}</td><td class="n">${pm(col(k, 'retransmits'))}</td><td class="n">${pm(col(k, 'mbps'))}</td></tr>`;
+  $('resTable').innerHTML = `<tr><th>Case</th><th>Peak cwnd (packets)</th><th>Retransmits</th><th>Throughput (Mbps)</th></tr>` +
+    row('on') + row('off') + row('reno');
+}
+$('trialSeg').innerHTML = CASES.on.trials.map((_, i) => `<button data-v="${i}">${i + 1}</button>`).join('');
+seg('sw', s6, 'hystart', drawE6);
+seg('viewSeg', s6, 'view', drawE6);
+seg('trialSeg', s6, 'trial', drawE6, Number);
+$('showOther').addEventListener('change', e => { s6.other = e.target.checked; drawE6(); });
+$('showReno').addEventListener('change', e => { s6.reno = e.target.checked; drawE6(); });
+hoverable('cwndSvg');
+e6Table(); drawE6();
+
+// ================================================================ E1: shapes
+const E1 = DATA.e1, s1 = { algo: 'reno', view: 'whole' };
+const SHAPE_TEXT = {
+  reno: A => `<b>Reno: the sawtooth.</b> Add one packet per round trip until the path is full (${Math.round(CAP)} packets), lose a packet,
+    cut the window in half, repeat. One tooth every <b>${mean(A.period).toFixed(2)} s</b>. Look at the close-up: the climb bends.
+    As the queue fills, each round trip takes longer (20 ms up to 40 ms), so "one packet per round trip" slows down. The textbook's
+    straight line predicts a loss every 1.68 s; adding the queue to the model predicts 2.51 s.`,
+  cubic: A => `<b>CUBIC: the default in Linux.</b> It cuts to ${pct(mean(A.beta))} of the window where Reno cuts to half, then follows a cubic curve back:
+    fast at first, flattening as it nears the size where it last lost a packet. A cycle every <b>${mean(A.period).toFixed(2)} s</b>.
+    Because it gives up less, the queue stays fuller: packets take ${mean(A.rtt).toFixed(1)} ms on average, against
+    ${mean(E1.algos.reno.rtt).toFixed(1)} ms with Reno, for the same throughput.`,
+  bbr: A => `<b>BBR: no sawtooth.</b> It doesn't wait for a loss. It estimates how fast the bottleneck is and how short the path is,
+    and sends at that rate. The window is only a cap, about twice what the pipe holds. Every <b>${mean(A.period).toFixed(2)} s</b> it
+    drops to 4 packets for a fifth of a second to re-measure the path with an empty queue: those are the dips. The result is the
+    shortest wait (${mean(A.rtt).toFixed(1)} ms) for about 2% less throughput.`,
+};
+function drawShapes() {
+  const A = E1.algos[s1.algo], whole = s1.view === 'whole', c = COLOUR[s1.algo];
+  const x = whole ? [0, 60] : E1.zoom, svg = $('shapeSvg');
+  const xs = whole ? A.whole_t : A.zoom_t, ys = whole ? A.whole_cwnd : A.zoom_cwnd;
+  const a = axes(svg, { W: 760, H: 340, x, y: [0, 350], yticks: [0, 50, 100, 150, 200, 250, 300, 350],
+                        xticks: whole ? [0, 10, 20, 30, 40, 50, 60] : [20, 22, 24, 26, 28, 30], xlabel: 'time since sampling started (s)' });
+  capacityLines(svg, a);
+  path(svg, a, xs, ys, c);
+  hov.shapeSvg = { a, head: v => `t = ${v.toFixed(whole ? 1 : 2)} s`, series: [{ name: ALGO[s1.algo], colour: c, xs, value: i => `${ys[i]} pkts` }] };
+  const loss = s1.algo !== 'bbr';
+  $('shapeTiles').innerHTML =
+    tile('Throughput', mean(A.mbps).toFixed(1), `Mbps · 5 trials: ${pm(A.mbps)}`, c) +
+    tile('Average round trip', mean(A.rtt).toFixed(1), `ms · 5 trials: ${pm(A.rtt)}<br>20 ms means an empty queue`, c) +
+    (loss ? tile('Window before each loss', mean(A.w_max).toFixed(0), `packets · ${pm(A.w_max)}<br>the path holds ${Math.round(CAP)}`, c)
+          : tile('Typical window', mean(A.cwnd).toFixed(0), `packets · ${pm(A.cwnd)}<br>2 × BDP is ${Math.round(2 * E6.bdp)}`, c)) +
+    tile(loss ? 'Time between losses' : 'Time between dips', mean(A.period).toFixed(2), `seconds · ${pm(A.period, 2)}`, c);
+  $('shapeStory').innerHTML = SHAPE_TEXT[s1.algo](A);
+}
+seg('algoSeg', s1, 'algo', drawShapes);
+seg('shapeView', s1, 'view', drawShapes);
+hoverable('shapeSvg');
+drawShapes();
+
+// ================================================================ E2 + E4: queue size
+const E2 = DATA.e2, E4 = DATA.e4, s2 = { buf: '1' };
+const BUF_AXIS = {
+  '0.1': { xticks: [20, 20.5, 21, 21.5, 22, 22.5, 23], yticks: [0, 0.5, 1, 1.5, 2, 2.5] },
+  '1': { xticks: [20, 22, 24, 26, 28, 30], yticks: [0, 5, 10, 15, 20, 25] },
+  '4': { xticks: [15, 20, 25, 30, 35, 40, 45, 50, 55], yticks: [0, 20, 40, 60, 80, 100] },
+};
+const share = buf => E4[buf].bbr.map((x, i) => x / (x + E4[buf].cubic[i]));
+const BUF_TEXT = {
+  '0.1': (S, sh) => `<b>Too small.</b> After every loss Reno and CUBIC cut their window below what the pipe needs, and the link sits
+    partly idle: Reno uses ${pct(mean(S.reno.util), 1)} of it, CUBIC ${pct(mean(S.cubic.util), 1)}. BBR ignores the losses and holds
+    ${pct(mean(S.bbr.util), 1)}, paying about 146 retransmitted packets a second. Sharing the link, BBR takes ${pct(mean(sh))}.`,
+  '1': (S, sh) => `<b>The textbook size.</b> Reno and CUBIC keep the link full, and the wait peaks at 20 ms: a full queue draining at
+    the link rate, which is the predicted value. BBR builds a queue only when it probes for more speed, so its wait stays near
+    ${mean(S.bbr.delay_mean).toFixed(1)} ms. Sharing the link, BBR still takes ${pct(mean(sh))}.`,
+  '4': (S, sh) => `<b>Too big: bufferbloat.</b> No extra throughput, but Reno and CUBIC now keep ${mean(S.reno.delay_mean).toFixed(0)} to
+    ${mean(S.cubic.delay_mean).toFixed(0)} ms of queue on a path that takes 20 ms. They fill whatever queue they are given. BBR alone still
+    waits ${mean(S.bbr.delay_mean).toFixed(1)} ms. Together the result flips: CUBIC takes ${pct(1 - mean(sh))}. Our reading, which we did not test: BBR limits
+    itself to about two pipes' worth of packets, while CUBIC keeps adding until the deep queue is full.`,
+};
+function drawBuffers() {
+  const B = E2[s2.buf], S = B.stats, svg = $('bufSvg'), ax = BUF_AXIS[s2.buf];
+  const a = axes(svg, { W: 760, H: 320, x: B.window, y: [-0.06 * B.predicted, 1.4 * B.predicted], xticks: ax.xticks, yticks: ax.yticks,
+                        xlabel: 'time since sampling started (s)' });
+  refLine(svg, a, B.predicted, `full queue: B / C = ${B.predicted} ms`);
+  hov.bufSvg = { a, head: v => `t = ${v.toFixed(2)} s`, series: ALGOS.map(k => {
+    path(svg, a, B.traces[k].t, B.traces[k].d, COLOUR[k]);
+    return { name: ALGO[k], colour: COLOUR[k], xs: B.traces[k].t, value: i => `${Math.max(0, B.traces[k].d[i]).toFixed(1)} ms` };
+  }) };
+  $('bufTable').innerHTML = `<tr><th>Alone on the link</th><th>Link used</th><th>Average wait (ms)</th><th>Peak wait (ms)</th></tr>` +
+    ALGOS.map(k => `<tr><td>${swatch(COLOUR[k])} ${ALGO[k]}</td><td class="n">${pct(mean(S[k].util), 1)} ± ${(100 * sd(S[k].util)).toFixed(1)}</td>
+      <td class="n">${pm(S[k].delay_mean)}</td><td class="n">${pm(S[k].delay_peak)}</td></tr>`).join('') +
+    `<tr><td class="muted">Predicted peak, full queue</td><td></td><td></td><td class="n">${B.predicted.toFixed(1)}</td></tr>`;
+  const sh = share(s2.buf), b = mean(sh);
+  $('shareBar').innerHTML =
+    `<div class="share-track"><div style="width:${100 * b}%;background:${COLOUR.bbr}"></div><div style="width:${100 * (1 - b)}%;background:${COLOUR.cubic}"></div></div>
+     <div class="share-labels"><span>${swatch(COLOUR.bbr)} BBR <b>${pct(b, 1)}</b></span><span><b>${pct(1 - b, 1)}</b> CUBIC ${swatch(COLOUR.cubic)}</span></div>`;
+  $('shareNote').innerHTML = `BBR ${pm(E4[s2.buf].bbr)} Mbps, CUBIC ${pm(E4[s2.buf].cubic)} Mbps.
+    <span class="muted">Share ± ${(100 * sd(sh)).toFixed(1)} points over the 5 trials.</span>`;
+  $('bufStory').innerHTML = BUF_TEXT[s2.buf](S, sh);
+}
+$('bufLegend').innerHTML = legend(ALGOS);
+seg('bufSeg', s2, 'buf', drawBuffers);
+hoverable('bufSvg');
+drawBuffers();
+
+// ================================================================ E5: random loss
+const E5 = DATA.e5, s5 = { i: 1 };
+function drawLoss() {
+  const P = E5.losses.map(l => l / 100), svg = $('lossSvg'), i = s5.i;
+  const a = axes(svg, { W: 760, H: 360, x: [0.00006, 0.032], y: [2, 80], xlog: true, ylog: true, xticks: P, yticks: [2, 5, 10, 20, 50],
+                        xfmt: v => E5.losses[P.indexOf(v)] + '%', xlabel: 'share of packets dropped at random, p' });
+  svg.append(el('rect', { x: a.sx(P[i] / 1.45), width: a.sx(P[i] * 1.45) - a.sx(P[i] / 1.45), y: M.t, height: a.H - M.t - M.b, fill: '#191919', 'fill-opacity': 0.06, rx: 6 }));
+  refLine(svg, a, 50, 'link rate: 50 Mbps', true, '2 3');
+  path(svg, a, P, E5.mathis, '#191919', false);
+  svg.lastChild.setAttribute('stroke-dasharray', '6 4'); svg.lastChild.setAttribute('stroke-opacity', 1);
+  svg.append(el('text', { x: a.sx(P[4]) - 4, y: a.sy(E5.mathis[4]) + 22, 'text-anchor': 'end', 'font-size': 12.5, fill: '#191919' }, 'Mathis model for Reno'));
+  for (const k of ALGOS) {
+    const m = E5.algos[k].map(v => mean(v.mbps)), e = E5.algos[k].map(v => sd(v.mbps));
+    path(svg, a, P, m, COLOUR[k]);
+    P.forEach((p, j) => {
+      svg.append(el('line', { x1: a.sx(p), x2: a.sx(p), y1: a.sy(m[j] + e[j]), y2: a.sy(Math.max(m[j] - e[j], 0.1)), stroke: COLOUR[k], 'stroke-width': 2 }));
+      svg.append(el('circle', { cx: a.sx(p), cy: a.sy(m[j]), r: j === i ? 6.5 : 4.5, fill: COLOUR[k], stroke: '#fff', 'stroke-width': 2 }));
+    });
+  }
+  const at = k => E5.algos[k][i].mbps, ratio = mean(at('bbr')) / mean(at('reno'));
+  $('lossTiles').innerHTML = ALGOS.map(k => tile(ALGO[k], mean(at(k)).toFixed(1), `Mbps · 5 trials: ${pm(at(k))}`, COLOUR[k])).join('') +
+    tile('Mathis model predicts', E5.mathis[i].toFixed(1), 'Mbps for Reno at this loss rate' + (E5.mathis[i] >= 50 ? '<br>(more than the link; capped)' : ''), '#191919');
+  $('lossStory').innerHTML = `<b>At ${E5.losses[i]}% loss, BBR carries ${ratio.toFixed(1)} times what Reno does.</b>
+    Reno and CUBIC read every lost packet as "the network is full" and slow down, even though here it isn't. Each loss costs them a
+    cut, so their rate falls with the square root of the loss rate: the straight line on this chart, which is what the Mathis model
+    predicts. BBR sets its rate from how fast packets are delivered, so random loss barely moves it:
+    ${mean(E5.algos.bbr[0].mbps).toFixed(1)} Mbps at 0.01% and ${mean(E5.algos.bbr[4].mbps).toFixed(1)} Mbps at 2%.` +
+    (i === 0 ? ` At this lowest rate the link, not the loss, is the limit, so all three sit near the top.` : '');
+}
+$('lossSeg').innerHTML = E5.losses.map((l, j) => `<button data-v="${j}">${l}%</button>`).join('');
+$('lossLegend').innerHTML = legend(ALGOS);
+seg('lossSeg', s5, 'i', drawLoss, Number);
+drawLoss();
+</script>
+</body>
+</html>

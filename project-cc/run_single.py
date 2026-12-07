@@ -22,11 +22,14 @@ from mininet.log import setLogLevel
 from dumbbell import make_parser, start_network, stop_network
 
 RCV0 = '10.0.0.101'
-FLOW_S = 60        # iperf3 flow length
-SAMPLER_S = 65     # the sampler outlives the flow, to catch its end
-# Poll ss about every 10 ms; each sample is a timestamp line, then ss output.
-SAMPLER = (f"timeout {SAMPLER_S} sh -c 'while :; do date +%s.%N; "
-           f"ss -tin dst {RCV0}:5201; sleep 0.01; done'")
+SAMPLER_EXTRA_S = 5    # the sampler outlives the flow, to catch its end
+
+
+def sampler_cmd(flow_s):
+    """Poll ss about every 10 ms; each sample is a timestamp line, then ss
+    output. Stops itself a few seconds after the flow ends."""
+    return (f"timeout {flow_s + SAMPLER_EXTRA_S} sh -c 'while :; do date +%s.%N; "
+            f"ss -tin dst {RCV0}:5201; sleep 0.01; done'")
 
 
 def setting_tag(a):
@@ -34,17 +37,17 @@ def setting_tag(a):
     return f'l{a.loss:g}' if a.loss else f'b{a.buf:g}'
 
 
-def run_trial(snd, algo, base):
+def run_trial(snd, algo, base, flow_s):
     """One flow of algo from snd; writes base_ss.txt.gz and base.json."""
     # iperf3 appends to an existing log file, which would break the JSON.
     if os.path.exists(f'{base}.json'):
         os.remove(f'{base}.json')
     # Sampler first, or the trace misses slow start.
-    snd.cmd(f'{SAMPLER} > {base}_ss.txt &')
-    snd.cmd(f'iperf3 -c {RCV0} -C {algo} -t {FLOW_S} -i 0.5 -J '
+    snd.cmd(f'{sampler_cmd(flow_s)} > {base}_ss.txt &')
+    snd.cmd(f'iperf3 -c {RCV0} -C {algo} -t {flow_s} -i 0.5 -J '
             f'--logfile {base}.json')
     # Let the sampler exit before the next trial starts.
-    time.sleep(SAMPLER_S - FLOW_S + 1)
+    time.sleep(SAMPLER_EXTRA_S + 1)
     # A 60 s trace is about 7 MB of mostly padding; gzip takes it to 0.5 MB.
     snd.cmd(f'gzip -f {base}_ss.txt')
 
@@ -54,6 +57,7 @@ def main():
     p.add_argument('--exp', required=True, help='experiment name, e.g. e1')
     p.add_argument('--algos', nargs='+', default=['reno', 'cubic', 'bbr'])
     p.add_argument('--trials', type=int, default=5)
+    p.add_argument('--flow-s', type=int, default=60, help='iperf3 flow length in s (default 60)')
     p.add_argument('--out', default=None, help='output directory (default data/<exp>)')
     a = p.parse_args()
     out = a.out or os.path.join('data', a.exp)
@@ -68,7 +72,7 @@ def main():
             for algo in a.algos:
                 base = os.path.join(out, f'{a.exp}_{setting_tag(a)}_{algo}_t{trial}')
                 print(f'*** {base}', flush=True)
-                run_trial(snd0, algo, base)
+                run_trial(snd0, algo, base, a.flow_s)
     finally:
         stop_network(net)
 

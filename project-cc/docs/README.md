@@ -18,8 +18,9 @@ Due **Sunday Dec 6, 11:59pm**. We submit the repo URL.
 | Validation | Done, passes |
 | E1 | Done: data, plot, write-up in the main [README](../README.md) |
 | E2 | Done: data, plot, write-up in the main [README](../README.md) |
-| E3, E4, E5 | Not started. Needs a two-flow runner (E3, E4) |
-| E6 | Not started |
+| E3, E4 | Done: two-flow runner (`run_pair.py`), data, plots, write-ups in the main [README](../README.md) |
+| E5 | Done: data, plot, write-up in the main [README](../README.md) |
+| E6 | Done: HyStart on/off experiment, data, plot, write-up in the main [README](../README.md) |
 | Submission tidy-up | Not started |
 
 Everything lives on the `project-cc` branch, in the `project-cc/` folder.

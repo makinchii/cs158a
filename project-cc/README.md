@@ -16,6 +16,14 @@ WSL2 is used in place of the Multipass VM from the handout. Both are Linux
 VMs on Hyper-V. The host must be idle while trials run: see
 [Validation](#validation) for what happens when it is not.
 
+Three machines produced the data, all WSL2 with Ubuntu:
+
+| Experiments | Kernel | Virtual CPUs |
+|---|---|---|
+| Validation, E1, E2 (the machine above) | 6.6.87.2-microsoft-standard-WSL2 | 32 |
+| E3, E4 | 6.18.58.1-microsoft-standard-WSL2 | 20 |
+| E5, E6 | 6.6.87.2-microsoft-standard-WSL2 | 8 |
+
 ## How to run
 
 All commands run inside the VM from this directory.
@@ -32,6 +40,10 @@ sudo modprobe tcp_bbr      # again after every VM restart
 | E1 plot and table | `python3 plot_e1.py` | `plots/e1_cwnd.png`, table on stdout |
 | E2 trials (45 flows, 51 min) | `for buf in 0.1 1 4; do sudo python3 run_single.py --exp e2 --buf $buf; done` | `data/e2/` |
 | E2 plot and table | `python3 plot_e2.py` | `plots/e2_buffer.png`, table on stdout |
+| E3 trials (10 pairs) | `sudo python3 run_pair.py --exp e3 --delay1 40ms --algos reno cubic --vm "your VM"` | `data/e3/` |
+| E3 plot | `python3 plot_e3.py --delay1-ms 40 --algos reno cubic` | `plots/e3_fairness.png` |
+| E4 trials (15 pairs) | `for buf in 0.1 1 4; do sudo python3 run_pair.py --exp e4 --buf $buf --vm "your VM"; done` | `data/e4/` |
+| E4 plot | `python3 plot_e4.py` | `plots/e4_competition.png` |
 | E5 trials (75 flows) | `for l in 0.01 0.1 0.5 1 2; do sudo python3 run_single.py --exp e5 --buf 1 --loss $l --flow-s 30; done` | `data/e5/` |
 | E5 plot and table | `python3 plot_e5.py` | `plots/e5_loss.png`, table on stdout |
 | E6 trials (10 flows) | see [E6](#e6-is-hystart-why-cubic-loses-so-few-packets-at-start-up) | `data/e6/hystart_on/`, `data/e6/hystart_off/` |
@@ -39,7 +51,8 @@ sudo modprobe tcp_bbr      # again after every VM restart
 
 `run_single.py` builds the same network as `dumbbell.py` and runs the
 handout's two commands for each trial (the `ss` sampler in the background,
-then a 60 s `iperf3` flow), for 5 trials of each algorithm.
+then a 60 s `iperf3` flow), for 5 trials of each algorithm. `run_pair.py`
+starts two flows together, one from each sender, each with its own sampler.
 
 | File | Purpose |
 |---|---|
@@ -49,7 +62,12 @@ then a 60 s `iperf3` flow), for 5 trials of each algorithm.
 | `plotstyle.py` | Colours and axis styling shared by the plot scripts |
 | `plot_e1.py` | E1 figure and summary table |
 | `plot_e2.py` | E2 figure and summary table |
-| `data/<experiment>/` | Raw output, two files per trial: `<name>_ss.txt.gz` (sampler, gzipped) and `<name>.json` (iperf3) |
+| `run_pair.py` | Runs two-flow trials (E3, E4) |
+| `cc_pair_worker.py` | Sampler and timed flow start that `run_pair.py` runs inside each sender |
+| `pairdata.py` | Readers, checks and statistics for the two-flow experiments |
+| `plot_e3.py`, `plot_e4.py` | E3 and E4 figures |
+| `plot_e5.py`, `plot_e6.py` | E5 and E6 figures and summary tables |
+| `data/<experiment>/` | Raw output per flow: `<name>_ss.txt.gz` (sampler, gzipped) and `<name>.json` (iperf3). Two-flow trials add `_snd0` / `_snd1` and keep the runner's logs beside them |
 
 ## Validation
 

@@ -7,10 +7,12 @@ in the background, then run a 60 s iperf3 flow to rcv0.
 Usage (as root, from this directory):
     sudo python3 run_single.py --exp e1 --buf 1
     sudo python3 run_single.py --exp e2 --buf 4 --algos cubic --trials 5
+    sudo python3 run_single.py --exp e5 --buf 1 --loss 0.1
 
 Takes every dumbbell.py option as well. Output, in --out (default data/<exp>):
-    <exp>_b<buf>_<algo>_t<trial>_ss.txt.gz   sampler output, gzipped
-    <exp>_b<buf>_<algo>_t<trial>.json        iperf3 report
+    <exp>_<setting>_<algo>_t<trial>_ss.txt.gz   sampler output, gzipped
+    <exp>_<setting>_<algo>_t<trial>.json        iperf3 report
+where <setting> is l<loss> when --loss is given (E5) and b<buf> otherwise.
 """
 import os
 import time
@@ -25,6 +27,11 @@ SAMPLER_S = 65     # the sampler outlives the flow, to catch its end
 # Poll ss about every 10 ms; each sample is a timestamp line, then ss output.
 SAMPLER = (f"timeout {SAMPLER_S} sh -c 'while :; do date +%s.%N; "
            f"ss -tin dst {RCV0}:5201; sleep 0.01; done'")
+
+
+def setting_tag(a):
+    """The <setting> part of the file names: the option the experiment varies."""
+    return f'l{a.loss:g}' if a.loss else f'b{a.buf:g}'
 
 
 def run_trial(snd, algo, base):
@@ -59,7 +66,7 @@ def main():
         # equally instead of only the one that happened to run last.
         for trial in range(1, a.trials + 1):
             for algo in a.algos:
-                base = os.path.join(out, f'{a.exp}_b{a.buf:g}_{algo}_t{trial}')
+                base = os.path.join(out, f'{a.exp}_{setting_tag(a)}_{algo}_t{trial}')
                 print(f'*** {base}', flush=True)
                 run_trial(snd0, algo, base)
     finally:

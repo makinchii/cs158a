@@ -34,6 +34,8 @@ sudo modprobe tcp_bbr      # again after every VM restart
 | E2 plot and table | `python3 plot_e2.py` | `plots/e2_buffer.png`, table on stdout |
 | E5 trials (75 flows) | `for l in 0.01 0.1 0.5 1 2; do sudo python3 run_single.py --exp e5 --buf 1 --loss $l --flow-s 30; done` | `data/e5/` |
 | E5 plot and table | `python3 plot_e5.py` | `plots/e5_loss.png`, table on stdout |
+| E6 trials (10 flows) | see [E6](#e6-is-hystart-why-cubic-loses-so-few-packets-at-start-up) | `data/e6/hystart_on/`, `data/e6/hystart_off/` |
+| E6 plot and table | `python3 plot_e6.py` | `plots/e6_hystart.png`, table on stdout |
 
 `run_single.py` builds the same network as `dumbbell.py` and runs the
 handout's two commands for each trial (the `ss` sampler in the background,
@@ -501,3 +503,60 @@ MSS = 1448 B, using each algorithm's own mean RTT, capped at C = 50 Mbps.
 - **Receiver-side ceiling.** No flow exceeds about 47 Mbps even when loss is
   not the limit. As in the Validation section, 50 Mbps includes headers and
   iperf3 counts payload only.
+
+## E6. Is HyStart why CUBIC loses so few packets at start-up?
+
+**Claim we are testing.** In E1, CUBIC retransmitted only 9 packets in the
+first 2 s while Reno retransmitted 173. We said that was HyStart, which makes
+Linux CUBIC leave slow start early when it sees the RTT rising. We never
+tested that, so E6 does.
+
+**Hypothesis.** With HyStart turned off, CUBIC's slow start overshoots the
+path the way Reno's does: cwnd goes well past BDP + B = 166 packets, and the
+retransmits in the first 2 s rise to Reno's level. If the retransmits stay near
+9, our E1 explanation is wrong.
+
+**Setup.** The same network as E1 (`--bw 50 --delay 10ms --buf 1`), CUBIC
+only, 5 trials with HyStart on and 5 with it off. HyStart is a module
+parameter of the kernel's CUBIC, so we switch it between the two sets:
+
+```sh
+sudo python3 run_single.py --exp e6 --buf 1 --algos cubic --flow-s 30 --out data/e6/hystart_on
+echo 0 | sudo tee /sys/module/tcp_cubic/parameters/hystart
+sudo python3 run_single.py --exp e6 --buf 1 --algos cubic --flow-s 30 --out data/e6/hystart_off
+echo 1 | sudo tee /sys/module/tcp_cubic/parameters/hystart    # put it back
+python3 plot_e6.py
+```
+
+Flows are 30 s (we ran short of time; E1 used 60 s). We measure the peak cwnd
+in the first 2 s, the retransmits in the first 2 s (the iperf3 intervals that
+start before 2 s), and the steady-state throughput after 5 s, to check that
+the rest of the flow is unchanged. Environment: same as E5. The Reno row is
+the E1 data (60 s flows, same network), shown for comparison.
+
+![E6 CUBIC start-up with and without HyStart](plots/e6_hystart.png)
+
+Mean ± standard deviation over 5 trials.
+
+| Case | Peak cwnd, first 2 s (packets) | Retransmits, first 2 s | Steady-state throughput (Mbps) |
+|---|---|---|---|
+| CUBIC, HyStart on | 172.0 ± 1.0 | 9.0 ± 0.0 | 47.8 ± 0.1 |
+| CUBIC, HyStart off | 314.8 ± 11.2 | 237.0 ± 3.9 | 47.9 ± 0.1 |
+| Reno (from E1) | 318.8 ± 6.4 | 173.4 ± 2.8 | 47.8 ± 0.1 |
+
+**Result.** The hypothesis holds. With HyStart on, CUBIC stops slow start at
+about 172 packets, which is just past BDP + B = 166 (the path holds 83 in
+flight plus 83 in the queue), and loses 9 packets. With HyStart off, its cwnd
+keeps doubling to about 315 packets, the same peak as Reno's (319), and it
+retransmits 237 packets in the first 2 s. So HyStart is what keeps CUBIC's
+start-up clean. The steady-state throughput is the same in all three cases
+(47.8 to 47.9 Mbps), so HyStart only changes how the flow starts. It does not
+change the long-run rate.
+
+**Deviation: CUBIC without HyStart loses more than Reno** (237 vs 173), though
+the peak cwnd is the same. We did not isolate why. Our guess is that after the
+first loss CUBIC cuts cwnd to 70% where Reno cuts to 50%, so CUBIC keeps
+sending a larger window into a queue that is already full and loses more
+packets while it recovers. This was not tested here. The Reno row also comes
+from 60 s flows while the CUBIC rows are 30 s, but both numbers only cover the
+first 2 s, so the flow length should not matter for them.

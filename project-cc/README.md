@@ -32,6 +32,8 @@ sudo modprobe tcp_bbr      # again after every VM restart
 | E1 plot and table | `python3 plot_e1.py` | `plots/e1_cwnd.png`, table on stdout |
 | E2 trials (45 flows, 51 min) | `for buf in 0.1 1 4; do sudo python3 run_single.py --exp e2 --buf $buf; done` | `data/e2/` |
 | E2 plot and table | `python3 plot_e2.py` | `plots/e2_buffer.png`, table on stdout |
+| E5 trials (75 flows) | `for l in 0.01 0.1 0.5 1 2; do sudo python3 run_single.py --exp e5 --buf 1 --loss $l --flow-s 30; done` | `data/e5/` |
+| E5 plot and table | `python3 plot_e5.py` | `plots/e5_loss.png`, table on stdout |
 
 `run_single.py` builds the same network as `dumbbell.py` and runs the
 handout's two commands for each trial (the `ss` sampler in the background,
@@ -422,3 +424,80 @@ Environment and data-quality evidence:
   VM CPU log: `e4_b4_cpu.jsonl`.
 
 The analyzer reported no parser or sampling warnings. At 0.1 BDP, at least one one-second WSL CPU sample reached at least 90% on an individual logical CPU. The report flags that sample for review. The 1 and 4 BDP logs stayed below that threshold in their recorded samples.
+
+## E5. Random (non-congestion) loss
+
+`--loss` puts random loss on the bottleneck's data direction (s1 to s2). We
+used the five rates from the handout with `--buf 1`, `--bw 50` and
+`--delay 10ms`, and ran one flow of each algorithm, 5 trials each. The
+network is restarted for each loss rate (`run_single.py` takes `--loss`).
+
+**Run length.** The 0.01% runs are 60 s flows. We ran short of time, so the
+other four rates are 30 s flows (`--flow-s 30`, the handout's minimum).
+Throughput is the mean of the 0.5 s intervals after the first 5 s either
+way, so the numbers are comparable, but the 30 s runs average over fewer loss
+cycles.
+
+**Environment for E5 and E6:** WSL2 Ubuntu, kernel 6.6.87.2-microsoft-standard-WSL2,
+8 virtual CPUs (the Environment section above lists the machine used for E1
+and E2).
+
+![E5 throughput against loss rate](plots/e5_loss.png)
+
+Mean ± standard deviation over 5 trials. RTT is the mean smoothed `rtt` from
+the sampler (after 5 s). Mathis is x = (MSS / RTT) · sqrt(3 / (2p)) with
+MSS = 1448 B, using each algorithm's own mean RTT, capped at C = 50 Mbps.
+
+| Loss p | Algorithm | Throughput (Mbps) | Mean RTT (ms) | Mathis (Mbps) |
+|---|---|---|---|---|
+| 0.0001 | Reno | 45.2 ± 0.9 | 27.4 ± 0.9 | 50.0 |
+| 0.0001 | CUBIC | 46.4 ± 0.7 | 28.4 ± 0.7 | 49.9 |
+| 0.0001 | BBR | 46.8 ± 0.2 | 24.3 ± 0.4 | - |
+| 0.001 | Reno | 22.3 ± 1.9 | 20.5 ± 0.1 | 21.9 |
+| 0.001 | CUBIC | 21.6 ± 1.3 | 20.3 ± 0.0 | 22.1 |
+| 0.001 | BBR | 47.0 ± 0.2 | 23.8 ± 0.1 | - |
+| 0.005 | Reno | 9.4 ± 0.5 | 21.0 ± 0.1 | 9.5 |
+| 0.005 | CUBIC | 8.7 ± 0.4 | 20.8 ± 0.0 | 9.6 |
+| 0.005 | BBR | 47.0 ± 0.1 | 23.2 ± 0.1 | - |
+| 0.01 | Reno | 6.2 ± 0.2 | 21.5 ± 0.1 | 6.6 |
+| 0.01 | CUBIC | 5.9 ± 0.5 | 21.3 ± 0.1 | 6.7 |
+| 0.01 | BBR | 46.8 ± 0.3 | 22.6 ± 0.1 | - |
+| 0.02 | Reno | 4.4 ± 0.2 | 22.0 ± 0.1 | 4.6 |
+| 0.02 | CUBIC | 4.0 ± 0.2 | 21.9 ± 0.1 | 4.6 |
+| 0.02 | BBR | 46.3 ± 0.2 | 22.1 ± 0.1 | - |
+
+### What we see
+
+- **Reno follows Mathis.** From p = 0.001 up, Reno is within about 7% of the
+  model (22.3 vs 21.9 at p = 0.001, 4.4 vs 4.6 at p = 0.02). On the log-log
+  plot both fall with slope -1/2, as sqrt(1/p) predicts. Random loss is the
+  case Mathis is built for: every loss is an independent halving of cwnd, so
+  the window settles near sqrt(3 / 2p) packets.
+- **p = 0.0001 is limited by the link, not by loss.** Mathis predicts more
+  than 50 Mbps, so it is capped at C. Reno measures 45.2, a bit under the
+  47-48 Mbps the link can carry. At this loss rate the window has to reach
+  about 120 packets between losses, and the BDP is only 83, so the flow
+  spends time in a full queue (mean RTT is 27 ms, not 20 ms) and each loss
+  still costs a halving. Mathis ignores that.
+- **Mathis is slightly high at large p** (6.2 vs 6.6, 4.4 vs 4.6). The model
+  assumes every loss is repaired by fast retransmit. At p = 1-2% the windows
+  are only 10-15 packets, and some losses hit a small window with too few
+  duplicate ACKs, so the flow waits for a timeout. Those stalls cost throughput
+  and are not in the formula.
+- **CUBIC tracks Reno, a little below it** (e.g. 8.7 vs 9.4 at p = 0.005).
+  We expected CUBIC to differ. We think the reason is that CUBIC's cubic curve
+  is slow to grow at windows this small and RTTs this short (20 ms), so its
+  TCP-friendly mode, which grows like Reno, is the one in control. We did not
+  test this directly. CUBIC also backs off by 0.7 instead of 0.5, which would
+  raise it, so the small gap below Reno is not explained by the back-off
+  factor. The gap is within about 1 to 2 standard deviations in most rows.
+- **BBR barely changes: 47.0 Mbps at p = 0.001, 46.3 at p = 0.02.** BBR
+  sets its sending rate from its bandwidth and minimum-RTT estimates and does
+  not treat a loss as a congestion signal, so random loss does not shrink its
+  window. It is 2.4 times Reno's rate at p = 0.001 and 10 times at p = 0.02.
+  The small drop at 2% is the retransmitted packets taking some of the link.
+  BBR's RTT is 2 to 4 ms above the 20 ms minimum because it keeps a small
+  queue (its in-flight cap is 2 x BDP).
+- **Receiver-side ceiling.** No flow exceeds about 47 Mbps even when loss is
+  not the limit. As in the Validation section, 50 Mbps includes headers and
+  iperf3 counts payload only.

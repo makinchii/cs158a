@@ -1,0 +1,86 @@
+{
+  "created_utc": "2026-12-07T02:02:08.635208+00:00",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "cpu_cores": 20,
+  "python": "3.10.12 (main, Aug 31 2026, 10:18:17) [GCC 11.4.0]",
+  "vm": "Ubuntu on WSL2",
+  "host_note": "host CPU/load not recorded by user",
+  "iperf_version": "iperf 3.9 (cJSON 1.7.13)\nLinux machine-2 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64\nOptional features available: CPU affinity setting, IPv6 flow label, SCTP, TCP congestion algorithm setting, sendfile / zerocopy, socket pacing, authentication\n",
+  "options": {
+    "exp": "e4",
+    "bw": 50,
+    "delay": "10ms",
+    "delay1": null,
+    "buf": 4.0,
+    "loss": 0,
+    "algos": [
+      "reno",
+      "cubic"
+    ],
+    "trials": 5,
+    "duration": 60,
+    "out": "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4",
+    "vm": "Ubuntu on WSL2",
+    "host_note": "host CPU/load not recorded by user",
+    "plan": false
+  },
+  "plan": [
+    {
+      "trial": 1,
+      "algos": [
+        "bbr",
+        "cubic"
+      ],
+      "bases": [
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_bbr_t1_snd0",
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_cubic_t1_snd1"
+      ]
+    },
+    {
+      "trial": 2,
+      "algos": [
+        "bbr",
+        "cubic"
+      ],
+      "bases": [
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_bbr_t2_snd0",
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_cubic_t2_snd1"
+      ]
+    },
+    {
+      "trial": 3,
+      "algos": [
+        "bbr",
+        "cubic"
+      ],
+      "bases": [
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_bbr_t3_snd0",
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_cubic_t3_snd1"
+      ]
+    },
+    {
+      "trial": 4,
+      "algos": [
+        "bbr",
+        "cubic"
+      ],
+      "bases": [
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_bbr_t4_snd0",
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_cubic_t4_snd1"
+      ]
+    },
+    {
+      "trial": 5,
+      "algos": [
+        "bbr",
+        "cubic"
+      ],
+      "bases": [
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_bbr_t5_snd0",
+        "/mnt/c/Users/user/Downloads/project-cc/project-cc/data/e4/e4_b4_cubic_t5_snd1"
+      ]
+    }
+  ],
+  "clock": "CLOCK_MONOTONIC seconds"
+}

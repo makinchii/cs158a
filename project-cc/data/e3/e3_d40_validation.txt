@@ -1,0 +1,50 @@
+=== s1-eth1 ===
+qdisc htb 5: root refcnt 21 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 90 bytes 1 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc netem 10: parent 5:1 limit 83
+ Sent 90 bytes 1 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+
+=== s2-eth1 ===
+qdisc htb 5: root refcnt 21 r2q 10 default 0x1 direct_packets_stat 0 direct_qlen 1000
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc netem 10: parent 5:1 limit 83
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+
+=== snd0 unloaded ping ===
+PING 10.0.0.101 (10.0.0.101) 56(84) bytes of data.
+64 bytes from 10.0.0.101: icmp_seq=1 ttl=64 time=41.3 ms
+64 bytes from 10.0.0.101: icmp_seq=2 ttl=64 time=20.5 ms
+64 bytes from 10.0.0.101: icmp_seq=3 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=4 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=5 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=6 ttl=64 time=20.3 ms
+64 bytes from 10.0.0.101: icmp_seq=7 ttl=64 time=20.3 ms
+64 bytes from 10.0.0.101: icmp_seq=8 ttl=64 time=20.3 ms
+64 bytes from 10.0.0.101: icmp_seq=9 ttl=64 time=20.2 ms
+64 bytes from 10.0.0.101: icmp_seq=10 ttl=64 time=20.7 ms
+64 bytes from 10.0.0.101: icmp_seq=11 ttl=64 time=20.4 ms
+
+--- 10.0.0.101 ping statistics ---
+11 packets transmitted, 11 received, 0% packet loss, time 1007ms
+rtt min/avg/max/mdev = 20.161/22.230/41.336/6.043 ms
+=== snd1 unloaded ping ===
+PING 10.0.0.102 (10.0.0.102) 56(84) bytes of data.
+64 bytes from 10.0.0.102: icmp_seq=1 ttl=64 time=163 ms
+64 bytes from 10.0.0.102: icmp_seq=2 ttl=64 time=80.8 ms
+64 bytes from 10.0.0.102: icmp_seq=3 ttl=64 time=80.8 ms
+64 bytes from 10.0.0.102: icmp_seq=4 ttl=64 time=80.9 ms
+64 bytes from 10.0.0.102: icmp_seq=5 ttl=64 time=80.6 ms
+64 bytes from 10.0.0.102: icmp_seq=6 ttl=64 time=80.5 ms
+64 bytes from 10.0.0.102: icmp_seq=7 ttl=64 time=80.7 ms
+64 bytes from 10.0.0.102: icmp_seq=8 ttl=64 time=80.5 ms
+64 bytes from 10.0.0.102: icmp_seq=9 ttl=64 time=80.4 ms
+64 bytes from 10.0.0.102: icmp_seq=10 ttl=64 time=80.4 ms
+64 bytes from 10.0.0.102: icmp_seq=11 ttl=64 time=80.4 ms
+
+--- 10.0.0.102 ping statistics ---
+11 packets transmitted, 11 received, 0% packet loss, time 1009ms
+rtt min/avg/max/mdev = 80.417/88.050/162.526/23.551 ms, pipe 2

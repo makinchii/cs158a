@@ -1,0 +1,24 @@
+{
+  "status": "complete",
+  "clock": "monotonic",
+  "duration": 60,
+  "trial": 5,
+  "algorithms": [
+    "reno",
+    "reno"
+  ],
+  "started_utc": "2026-12-07T01:44:07.818665+00:00",
+  "launches": [
+    {
+      "monotonic": 1792.8614345,
+      "wall_time": 1796607848.4206681,
+      "algorithm": "reno"
+    },
+    {
+      "monotonic": 1792.86142959,
+      "wall_time": 1796607848.4206634,
+      "algorithm": "reno"
+    }
+  ],
+  "launch_skew_s": 4.910000143354409e-06
+}

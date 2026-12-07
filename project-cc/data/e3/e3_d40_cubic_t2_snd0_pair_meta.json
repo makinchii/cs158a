@@ -1,0 +1,24 @@
+{
+  "status": "complete",
+  "clock": "monotonic",
+  "duration": 60,
+  "trial": 2,
+  "algorithms": [
+    "cubic",
+    "cubic"
+  ],
+  "started_utc": "2026-12-07T01:38:32.247224+00:00",
+  "launches": [
+    {
+      "monotonic": 1457.268325085,
+      "wall_time": 1796607512.8275585,
+      "algorithm": "cubic"
+    },
+    {
+      "monotonic": 1457.268313765,
+      "wall_time": 1796607512.827547,
+      "algorithm": "cubic"
+    }
+  ],
+  "launch_skew_s": 1.1320000112391426e-05
+}

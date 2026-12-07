@@ -332,3 +332,93 @@ E1's BBR flows probably carry some of the same inflation: their mean RTT of
 24.1 ± 0.6 ms is 3.9 ms of queueing on the same network, with trials between
 3.2 and 4.7 ms. The host CPU was not logged during E1. E1's Reno and CUBIC
 trials agree with E2's to 0.1 ms.
+
+## E3. Two flows, same algorithm, different RTTs
+
+Each pair runs for 60 s with five trials per algorithm. snd0 sends to 10.0.0.101 and snd1 to 10.0.0.102. The setup is C=50 Mbps, --delay 10ms, --delay1 40ms, and --buf 1 (83 packets). Both senders start sampling before the two iperf3 clients launch together. Each sender writes its own JSON and compressed `ss` trace in `data/e3/`.
+
+To reproduce the experiment:
+
+```sh
+sudo python3 run_pair.py --exp e3 --delay1 40ms --algos reno cubic --vm "YOUR VM description"
+python3 plot_e3.py --delay1-ms 40 --algos reno cubic
+```
+
+![E3 throughput, measured RTT ratios, and sliding fairness](plots/e3_fairness.png)
+
+All table entries are mean ± sample SD across five trials. Each flow's steady throughput is the mean of its 0.5s iperf3 intervals whose recorded start is at or after 5s. Each RTT is the mean smoothed RTT from the sender's `ss -tin` samples over the steady portion of the run. The data socket is selected by its largest lifetime `bytes_acked`, and the sampler uses recorded monotonic timestamps.
+
+| Algorithm | x0 (Mbps) | x1 (Mbps) | RTT0 (ms) | RTT1 (ms) | x0/x1 | RTT1/RTT0 | (RTT1/RTT0)^2 | Jain |
+|---|---|---|---|---|---|---|---|---|
+| Reno | 34.351 ± 1.590 | 13.539 ± 1.712 | 30.973 ± 0.195 | 91.063 ± 0.163 | 2.587 ± 0.490 | 2.940 ± 0.013 | 8.645 ± 0.079 | 0.840 ± 0.044 |
+| CUBIC | 29.162 ± 2.644 | 18.835 ± 2.442 | 34.393 ± 0.087 | 94.448 ± 0.065 | 1.586 ± 0.360 | 2.746 ± 0.006 | 7.541 ± 0.032 | 0.949 ± 0.043 |
+
+Ratios and Jain are computed separately for each paired trial and then summarized; the table does not divide pooled means or apply Jain to pooled throughputs.
+
+Observed comparisons:
+
+- Reno: first 5s Jain 0.720 ± 0.071; final 5s Jain 0.852 ± 0.121.
+- CUBIC: first 5s Jain 0.851 ± 0.189; final 5s Jain 0.985 ± 0.017.
+- Reno has a smaller mean absolute error under the linear model. Absolute ratio errors per trial: linear 0.516 ± 0.227, squared 6.058 ± 0.416.
+- CUBIC shared throughput more evenly than Reno in these trials. Its mean short-to-long throughput ratio was closer to 1, and its mean steady-state Jain index was higher.
+
+Interpretation and assumptions:
+
+Reno adds about one packet per RTT. With independent losses and similar loss probability, the simple model gives x0/x1 ≈ RTT1/RTT0. Drop-tail overflow can synchronize losses: both flows reduce windows at about the same times, but Reno's growth per second is proportional to 1/RTT. For a common loss-cycle length T, its average window therefore scales approximately as T/RTT and throughput as T/RTT². This explains why the squared ratio can fit better. A ratio alone does not prove synchronized losses; inspect both cwnd traces and retransmission intervals before claiming that mechanism.
+
+CUBIC grows mainly with elapsed time outside its Reno-friendly region, which can reduce RTT bias relative to synchronized Reno. It still divides a window by RTT to obtain a rate; equal throughputs are not guaranteed. At small windows, Reno-friendly behavior, fast convergence, loss synchronization and finite run length can weaken the expected improvement.
+
+Both RTTs include the shared queue. Adding a common queue delay q changes the ratio to (RTT1,min+q)/(RTT0,min+q), reducing it relative to the configured propagation ratio. The two senders sample at different instants, so their observed mean queue contributions need not match exactly. Always compare against the measured RTT ratios in the table.
+
+Environment and data quality:
+
+- `d40`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=40ms, loss=0%. VM CPU log: `e3_d40_cpu.jsonl`.
+- The analyzer reported no parser or sampling warnings. The busiest logical CPU sample in `data/e3/e3_d40_cpu.jsonl` was 43.88% across 673 approximately one-second samples. These readings cover the Linux VM.
+
+## E4. BBR vs CUBIC
+
+BBR runs on snd0 → rcv0; CUBIC runs on snd1 → rcv1. Each paired flow lasts 60s, with 5 trials per buffer. Both sender propagation delays are equal. The default is C=50 Mbps and 10ms one-way delay. The network is restarted for each buffer size. The default bottleneck limits are 8, 83 and 333 packets.
+
+To reproduce the experiment:
+
+```sh
+for buf in 0.1 1 4; do
+  sudo python3 run_pair.py --exp e4 --buf "$buf" --vm "YOUR VM description" || break
+done
+python3 plot_e4.py
+```
+
+![E4 paired throughputs, throughput shares and fairness](plots/e4_competition.png)
+
+All measurements below are mean ± sample SD over five trials. Each flow's steady throughput x_i is the mean of its 0.5 s iperf3 intervals whose recorded start is at or after 5 s. Each trial contributes the shares x_i/(x0 + x1) and Jain's index J = (x0 + x1)² / [2(x0² + x1²)]. The table then averages those per-trial values.
+
+| B / BDP | BBR x0 (Mbps) | CUBIC x1 (Mbps) | BBR share | CUBIC share | Jain |
+|---|---|---|---|---|---|
+| 0.1 | 44.844 ± 0.064 | 1.519 ± 0.027 | 0.967 ± 0.001 | 0.033 ± 0.001 | 0.534 ± 0.001 |
+| 1 | 41.976 ± 0.284 | 5.104 ± 0.282 | 0.892 ± 0.006 | 0.108 ± 0.006 | 0.620 ± 0.007 |
+| 4 | 19.139 ± 2.531 | 29.074 ± 2.608 | 0.397 ± 0.053 | 0.603 ± 0.053 | 0.952 ± 0.027 |
+
+Observed allocation:
+
+- B/BDP=0.1: BBR has the larger mean share. BBR exceeds 50% in 5 of 5 trials. Use the SD and individual trials to assess variability.
+- B/BDP=1: BBR has the larger mean share. BBR exceeds 50% in 5 of 5 trials. Use the SD and individual trials to assess variability.
+- B/BDP=4: CUBIC has the larger mean share. BBR exceeds 50% in 0 of 5 trials. Use the SD and individual trials to assess variability.
+
+Interpretation and deviations:
+
+The hypothesis is that BBR dominates with shallow buffers and CUBIC can win with deep buffers. Shallow queues overflow during bursts/probing; CUBIC responds by reducing its window, while Linux BBRv1 primarily regulates its rate using bandwidth and minimum-RTT estimates. Deep queues let CUBIC retain more queued in-flight data, changing the competition against a paced flow. BBR still experiences recovery and in-flight limits, so it is inaccurate to say losses can never affect it.
+
+These are mechanisms to compare with the measurements, not guaranteed outcomes. BBR does not keep the shared queue empty when CUBIC also uses it. If the predicted winner does not appear, compare measured data-socket RTTs, retransmissions and sampler periods in `results/e4_trials.csv`, then inspect qdisc/ping evidence, start skew, CPU load and whether the window/share is still drifting at the end of a trial. Kernel/BBR version, pacing/ACK behavior, queue synchronization and a finite 60-second observation can alter the allocation. Additional runs are needed to identify a cause; the winner alone cannot establish one.
+
+Jain is 0.5 when one flow gets all the throughput and 1 at equal shares. Shares sum to 1 per trial. Equal sharing can still underutilize the link: check the throughput panel as well. Sender payload intervals can briefly exceed C because of socket buffering; C includes packet headers while iperf counts payload.
+
+Environment and data-quality evidence:
+
+- `b0.1`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=10ms, loss=0%.
+  VM CPU log: `e4_b0.1_cpu.jsonl`.
+- `b1`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=10ms, loss=0%.
+  VM CPU log: `e4_b1_cpu.jsonl`.
+- `b4`: kernel `6.18.58.1-microsoft-standard-WSL2`, VM: Ubuntu on WSL2; 20 logical CPUs. C=50 Mbps, delay=10ms, delay1=10ms, loss=0%.
+  VM CPU log: `e4_b4_cpu.jsonl`.
+
+The analyzer reported no parser or sampling warnings. At 0.1 BDP, at least one one-second WSL CPU sample reached at least 90% on an individual logical CPU. The report flags that sample for review. The 1 and 4 BDP logs stayed below that threshold in their recorded samples.

@@ -1,8 +1,7 @@
-"""Shared E3/E4 readers, validation and statistics
+"""Shared E3/E4 readers, validation and statistics; existing ccdata is unchanged.
 
-Units: throughput Mbps, timestamps seconds, ss RTT milliseconds; sample standard deviation across trials uses ddof=1.
+Units: throughput Mbps, timestamps seconds, ss RTT milliseconds.
 """
-import csv
 import gzip
 import json
 from pathlib import Path
@@ -10,7 +9,7 @@ import re
 
 import numpy as np
 
-from ccdata import FIELDS, TIMESTAMP, pm
+from ccdata import FIELDS, TIMESTAMP
 
 ROOT = Path(__file__).resolve().parent
 INTERVAL_S = .5
@@ -168,7 +167,7 @@ def validate_manifests(a, exp, settings):
     for setting in settings:
         path = a.data / f'{exp}_{setting}_environment.json'
         if not path.exists():
-            continue   # handout-style manual data is allowed, with report warnings
+            continue   # handout-style manual data is allowed
         m = load_json(path)
         o = m['options']
         d0, d1 = delay_ms(o['delay']), delay_ms(o['delay1'] or o['delay'])
@@ -255,53 +254,11 @@ def mean_sd(items, key):
     return float(values.mean()), float(values.std(ddof=1)) if len(values) > 1 else 0.
 
 
-def formatted(items, key, fmt='.3f'):
-    values = [x['row'][key] for x in items]
-    return pm(values, fmt) if len(values) > 1 else f'{values[0]:{fmt}} (one trial; no SD)'
-
-
-def save_csv(path, rows):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def evidence(directory, exp, settings):
-    """Report real environment records and CPU evidence without inventing host facts."""
-    lines = []
-    for setting in settings:
-        prefix = Path(directory) / f'{exp}_{setting}'
-        manifest = Path(str(prefix) + '_environment.json')
-        if manifest.exists():
-            m = load_json(manifest)
-            opts = m['options']
-            lines.append(f"- `{setting}`: kernel `{m['kernel']}`, VM: {m['vm']}; "
-                         f"{m['cpu_cores']} logical CPUs. C={opts['bw']:g} Mbps, "
-                         f"delay={opts['delay']}, delay1={opts['delay1'] or opts['delay']}, "
-                         f"loss={opts['loss']:g}%. Host note: {m['host_note']}.")
-        else:
-            lines.append(f'- `{setting}`: environment record absent; add the actual kernel, VM, CPU cores and capacity before submission.')
-        cpu_path = Path(str(prefix) + '_cpu.jsonl')
-        if cpu_path.exists():
-            rows = [json.loads(line) for line in cpu_path.read_text().splitlines() if line.strip()]
-            peak = max((v for r in rows for k, v in r['busy_percent'].items() if k != 'cpu'), default=0)
-            lines.append(f'  VM CPU log: `{cpu_path.name}`. Inspect per-core load and Windows Task Manager; '
-                         + ('a core reached 90% or more in at least one one-second sample.' if peak >= 90
-                            else 'no core reached 90% in the recorded one-second samples.')
-                         + ' Short spikes and Windows host descheduling can still escape this check.')
-    return '\n'.join(lines)
-
-
 def parser(exp):
     import argparse
     p = argparse.ArgumentParser(description=f'Validate/analyze {exp.upper()} paired measurements')
     p.add_argument('--data', type=Path, default=ROOT / 'data' / exp)
     p.add_argument('--plots', type=Path, default=ROOT / 'plots')
-    p.add_argument('--results', type=Path, default=ROOT / 'results')
-    p.add_argument('--report', type=Path, default=ROOT / f'{exp.upper()}_RESULTS.md')
     p.add_argument('--trials', type=int, default=5)
     p.add_argument('--duration', type=int, default=60)
     return p
@@ -311,13 +268,6 @@ def validate_analysis_args(p, a):
     if a.trials < 1 or a.duration < 30:
         p.error('--trials must be positive and --duration >=30')
     a.plots.mkdir(parents=True, exist_ok=True)
-    a.results.mkdir(parents=True, exist_ok=True)
-    a.report.parent.mkdir(parents=True, exist_ok=True)
-
-
-def plot_reference(target, report):
-    import os
-    return Path(os.path.relpath(target, Path(report).parent)).as_posix()
 
 
 def notes_text(groups):
